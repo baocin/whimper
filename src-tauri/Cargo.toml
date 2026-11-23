@@ -33,11 +33,6 @@ rustfft = "6"
 # HTTP client for model download
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 
-# macOS APIs (pasteboard, CGEvent, NSWorkspace)
-cocoa = "0.25"
-objc = "0.2"
-core-graphics = "0.24"
-core-foundation = "0.9"
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
@@ -70,6 +65,14 @@ symphonia = { version = "0.5", features = ["aac", "mp3", "isomp4", "pcm"] }
 # Native file picker dialog
 rfd = "0.15"
 parakeet-rs = "0.3.7"
+
+# macOS APIs (pasteboard, CGEvent, NSWorkspace). Source uses them only under
+# cfg(target_os = "macos"), so keep them out of non-Apple builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+cocoa = "0.25"
+objc = "0.2"
+core-graphics = "0.24"
+core-foundation = "0.9"
 
 [features]
 default = ["custom-protocol"]
