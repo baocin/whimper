@@ -67,8 +67,6 @@ async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String
     let model_dir = state::model_dir();
     let dir_str = model_dir.to_string_lossy().to_string();
 
-    *state.model_status.lock().await = ModelStatus::Loading;
-
     let asr_arc = state.asr.clone();
 
     tokio::task::spawn_blocking(move || {
@@ -82,8 +80,6 @@ async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e: String| e)?;
-
-    *state.model_status.lock().await = ModelStatus::Ready;
 
     // Start background pre-roll mic
     start_preroll_mic(&state);
@@ -688,7 +684,6 @@ pub fn run() {
                             if let Ok(mut guard) = asr_arc.lock() {
                                 *guard = Some(asr);
                             }
-                            *state_for_load.model_status.lock().await = ModelStatus::Ready;
                             let _ = app_handle2.emit("model-ready", ());
                             tracing::info!("Nemotron model auto-loaded successfully");
 
