@@ -3,3 +3,4 @@ dist/
 target/
 *.part
 .DS_Store
+.factory/*/*.html

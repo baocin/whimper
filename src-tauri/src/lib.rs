@@ -1,5 +1,6 @@
 mod asr;
 mod audio;
+mod copy_log;
 mod download;
 mod paste;
 mod state;
@@ -262,11 +263,7 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                     String::new()
                 };
 
-                tracing::info!(
-                    "Transcript ({} chars): {:?}",
-                    transcript.len(),
-                    &transcript[..transcript.len().min(120)]
-                );
+                tracing::info!("Transcript ({} chars)", transcript.chars().count());
 
                 // Close overlay
                 if let Some(window) = app.get_webview_window("overlay") {

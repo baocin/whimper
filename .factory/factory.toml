@@ -1,0 +1,7 @@
+factory_version = 1
+name = "whimper"
+min_severity = "high"
+
+[scan]
+deps = true
+code = true
