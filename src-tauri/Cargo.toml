@@ -27,17 +27,11 @@ rubato = "0.16"
 
 # ASR model (Nemotron streaming via ONNX Runtime)
 ort = { version = "2.0.0-rc.11", default-features = false, features = ["download-binaries", "std", "tls-native", "ndarray"] }
-ndarray = "0.16"
 rustfft = "6"
 
 # HTTP client for model download
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 
-# macOS APIs (pasteboard, CGEvent, NSWorkspace)
-cocoa = "0.25"
-objc = "0.2"
-core-graphics = "0.24"
-core-foundation = "0.9"
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
@@ -45,20 +39,13 @@ serde_json = "1.0"
 
 # Error handling
 anyhow = "1.0"
-thiserror = "2.0"
 
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# Synchronization
-parking_lot = "0.12"
-
 # Futures
 futures-util = "0.3"
-
-# System info (disk space check)
-sysinfo = "0.32"
 
 # Directories
 dirs = "5"
@@ -70,6 +57,14 @@ symphonia = { version = "0.5", features = ["aac", "mp3", "isomp4", "pcm"] }
 # Native file picker dialog
 rfd = "0.15"
 parakeet-rs = "0.3.7"
+
+# macOS APIs (pasteboard, CGEvent, NSWorkspace). Source uses them only under
+# cfg(target_os = "macos"), so keep them out of non-Apple builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+cocoa = "0.25"
+objc = "0.2"
+core-graphics = "0.24"
+core-foundation = "0.9"
 
 [features]
 default = ["custom-protocol"]
