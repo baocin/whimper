@@ -119,38 +119,6 @@ impl SileroVad {
     pub fn process_chunk_threshold(&mut self, samples: &[f32]) -> bool {
         self.process_chunk(samples).unwrap_or(0.0) >= THRESHOLD
     }
-
-    /// Real-time speech detection for audio buffers.
-    ///
-    /// Runs Silero VAD on 512-sample chunks, returns true if any chunk
-    /// exceeds the speech threshold. Undersized tail chunks are zero-padded.
-    pub fn is_speech_realtime(&mut self, samples: &[f32]) -> Result<bool> {
-        if samples.is_empty() {
-            return Ok(false);
-        }
-
-        const CHUNK_SIZE: usize = 512; // 32ms at 16kHz
-
-        for chunk in samples.chunks(CHUNK_SIZE) {
-            let padded;
-            let input = if chunk.len() < CHUNK_SIZE {
-                padded = {
-                    let mut buf = vec![0.0f32; CHUNK_SIZE];
-                    buf[..chunk.len()].copy_from_slice(chunk);
-                    buf
-                };
-                &padded[..]
-            } else {
-                chunk
-            };
-            let prob = self.process_chunk(input).unwrap_or(0.0);
-            if prob >= THRESHOLD {
-                return Ok(true);
-            }
-        }
-
-        Ok(false)
-    }
 }
 
 impl Default for SileroVad {

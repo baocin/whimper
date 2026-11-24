@@ -26,21 +26,6 @@ pub fn highpass_80hz(samples: &mut [f32]) {
     }
 }
 
-/// Scale buffer so max |sample| = 0.95.
-/// Skips silence (peak < 0.001). Does not attenuate already-loud signals.
-pub fn peak_normalize(samples: &mut [f32]) {
-    let peak = samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-    if peak < 0.001 {
-        return; // silence, don't amplify noise
-    }
-    let gain = 0.95 / peak;
-    if gain > 1.0 {
-        for s in samples.iter_mut() {
-            *s *= gain;
-        }
-    }
-}
-
 /// Trim leading/trailing silence using Silero VAD.
 /// Returns the trimmed slice indices. If no speech found, returns empty range.
 pub fn trim_silence(samples: &[f32], vad: &mut SileroVad) -> (usize, usize) {
@@ -194,8 +179,7 @@ pub fn spectral_gate(samples: &mut Vec<f32>, speech_mask: &[bool]) {
 }
 
 /// RMS-based normalization targeting a consistent speech loudness level.
-/// Unlike peak_normalize, this both amplifies and attenuates, and is robust
-/// to transient spikes.
+/// It both amplifies and attenuates, and is robust to transient spikes.
 pub fn rms_normalize(samples: &mut [f32]) {
     const TARGET_RMS_DBFS: f32 = -20.0;
     const MAX_GAIN: f32 = 30.0;
@@ -232,38 +216,6 @@ mod tests {
         let mut buf = vec![0.1f32; 1600];
         highpass_80hz(&mut buf);
         assert_eq!(buf.len(), 1600);
-    }
-
-    #[test]
-    fn test_normalize_quiet_signal() {
-        let mut buf = vec![0.01f32; 100];
-        peak_normalize(&mut buf);
-        let peak = buf.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-        assert!((peak - 0.95).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_normalize_amplifies_moderate_signal() {
-        let mut buf = vec![0.5f32; 100];
-        peak_normalize(&mut buf);
-        let peak = buf.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-        assert!((peak - 0.95).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_normalize_skips_loud_signal() {
-        let mut buf = vec![1.0f32; 100];
-        let original = buf.clone();
-        peak_normalize(&mut buf);
-        assert_eq!(buf, original);
-    }
-
-    #[test]
-    fn test_normalize_skips_silent() {
-        let mut buf = vec![0.0001f32; 100];
-        let original = buf.clone();
-        peak_normalize(&mut buf);
-        assert_eq!(buf, original);
     }
 
     #[test]
