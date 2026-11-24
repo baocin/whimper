@@ -4,3 +4,12 @@ target/
 *.part
 .DS_Store
 .factory/*/*.html
+*.tsbuildinfo
+vite.config.d.ts
+vite.config.js
+src-tauri/log.txt
+*.log
+*.jsonl
+.env
+.env.*
+!.env.example
