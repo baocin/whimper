@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { useTranscription } from '../hooks/useTranscription';
 
 export default function Overlay() {
-  const { transcript } = useTranscription();
   const [processing, setProcessing] = useState(false);
 
   useEffect(() => {
@@ -18,7 +16,7 @@ export default function Overlay() {
   }, []);
 
   const dotColor = processing ? 'bg-amber-400' : 'bg-red-500';
-  const label = processing ? 'Processing...' : (transcript || 'Listening...');
+  const label = processing ? 'Processing...' : 'Listening...';
 
   return (
     <div className="w-full h-full bg-black/80 backdrop-blur-md rounded-2xl flex items-center px-5 gap-3">
