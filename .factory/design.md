@@ -1,58 +1,44 @@
 # whimper design
 
 ## Purpose / read when
-Tauri 2 macOS app (Rust backend, React 18 + TypeScript + Vite + Tailwind front end): local
-push-to-talk dictation. Option+Space records, Parakeet TDT 0.6B (ONNX Runtime) transcribes
-on-device, text is pasted into the previously focused app. Read before changing the hotkey flow,
-ASR pipeline, paste, or the copied-text log. Product notes: `README.md`, `docs/PRD.md`.
-The app targets macOS only; this host (Linux) cannot run or build it as shipped.
-Branch state (2026-11-23): local `main` (`c40a21f`, this map) and `origin/main` have diverged. `origin/main` replaces
-Parakeet with Nemotron (`src-tauri/src/asr/nemotron.rs`, no `parakeet.rs`). Branch `main-reconcile-20261123`
-(`f0b0797`) merges them but is not on `main`. Re-map the ASR rows when it lands.
+Whimper is a Tauri 2 dictation app for Apple Silicon Macs. It pairs a Rust backend with a React and TypeScript interface.
+Option+Space starts or stops dictation. Nemotron Speech Streaming EN 0.6B transcribes on-device and types into the focused app.
+Read before changing the hotkey, audio pipeline, transcription, or text logs. See `README.md` and `docs/PRD.md`.
 
 ## Find it here
 | Task / term | File and symbol |
 | --- | --- |
-| App setup, commands, hotkey flow | `src-tauri/src/lib.rs` `run`, `handle_hotkey`, `start_preroll_mic`; commands `check_model_status`, `start_download`, `cancel_download`, `load_model`, `cancel_recording`, `hide_main_window` |
-| Shared state | `src-tauri/src/state.rs` `AppState` |
-| ASR (Parakeet TDT decode) | `src-tauri/src/asr/parakeet.rs` |
-| Audio preprocessing, mel features, VAD | `src-tauri/src/asr/{preprocess,mel_features,vad}.rs` |
-| Mic capture, pre-roll buffer, resample | `src-tauri/src/audio/{microphone,pipeline}.rs` |
-| Model download (~662 MB to `~/.whimper/models/`) | `src-tauri/src/download/mod.rs` |
-| Paste (NSPasteboard + CGEvent) | `src-tauri/src/paste/mod.rs` |
-| Copied-text history | `src-tauri/src/copy_log.rs` `append`, `append_to` -> `~/.whimper/copied-text.jsonl` |
-| Tauri config / capabilities | `src-tauri/tauri.conf.json`, `src-tauri/capabilities/` |
-| UI | `src/App.tsx`, `src/components/{DownloadScreen,Overlay}.tsx`, `src/hooks/{useDownload,useTranscription}.ts` |
-| CI | `.github/workflows/build.yml` (macOS runner, `bun run tauri build`) |
+| App setup, health, hotkeys, mic pre-roll | `src-tauri/src/lib.rs` `run`, `check_health`, `handle_hotkey`, `start_preroll_mic` |
+| Shared state and model directory | `src-tauri/src/state.rs` `AppState`, `model_dir` |
+| ASR (automatic speech recognition) | `src-tauri/src/asr/nemotron.rs` `NemotronAsr::transcribe`, `transcribe_chunk` |
+| Live typing and final transcript edits | `src-tauri/src/dictation.rs` `LiveTypist`; `src-tauri/src/paste/mod.rs` `type_text`, `press_backspace`, `reconcile` |
+| Streaming audio filter and full preprocessing | `src-tauri/src/asr/{streaming,preprocess,gtcrn,stft,vad}.rs` |
+| Mic capture, pre-roll, resampling | `src-tauri/src/audio/{microphone,pipeline}.rs` |
+| File transcription | `src-tauri/src/lib.rs` `pick_and_transcribe_file`; `src-tauri/src/audio/file_decoder.rs` `decode_audio_file` |
+| Model download (about 662 MB) | `src-tauri/src/download/mod.rs`; files under `$HOME/.whimper/models/` |
+| Clipboard and paste | `src-tauri/src/paste/mod.rs` `write_to_pasteboard`, `paste_text` |
+| Copied-text history | `src-tauri/src/copy_log.rs` `append`, `append_to` |
+| UI | `src/App.tsx`, `src/components/{DownloadScreen,Overlay}.tsx`, `src/hooks/useDownload.ts` |
+| App permissions and packaging | `src-tauri/Info.plist`, `src-tauri/capabilities/`, `src-tauri/tauri.conf.json`, `.github/workflows/build.yml` |
 
 ## Contracts
-- Hotkey toggles record/stop; ESC cancels without pasting (`README.md`). No network after the
-  initial model download.
-- Mel features must match the NeMo pipeline (Slaney filterbank, log eps 2^-24, per-band
-  normalization) or accuracy degrades (`README.md`, section "Making Parakeet TDT work").
-- Every successful clipboard write appends the full transcript to `~/.whimper/copied-text.jsonl`
-  (owner-only mode 0600, includes text even if paste then fails). This file is personal data:
-  never read, print or commit it. Log failure must not block pasting.
-- Needs macOS microphone and Accessibility permissions.
-- Files are tracked in git; `src-tauri/target/` and `node_modules` are build outputs, skip them.
-- Dependency pins are in `src-tauri/Cargo.lock` (openssl and quinn-proto advisories patched in 4cb99de, c40a21f).
+- Wait for model load and microphone audio before showing the overlay. The mic keeps 300 ms of pre-roll.
+- The model processes 560 ms chunks during live dictation. Live typing sends keys to the focused app. Changing focus can redirect typing and backspaces.
+- Stopping keeps the live text by default. `WHIMPER_FINALIZE=1` runs noise reduction and silence trimming, then corrects the text already typed.
+- Escape stops dictation and attempts to erase the text typed during that utterance.
+- Models live under `$HOME/.whimper/models/`. Transcription runs locally after the model download.
+- Completed dictation can appear in the macOS app data file `log.txt`. Clipboard writes append the complete text to `$HOME/.whimper/copied-text.jsonl`.
+- The clipboard log uses mode 0600 when created. Log errors must allow paste to continue. Both logs contain private transcripts.
+- The app needs macOS microphone and Accessibility permissions. The release workflow packages Apple Silicon builds.
 
 ## Checks
-- Frontend: `bun run test --run` (`package.json` script `test` = `vitest`, jsdom, `tests/setup.ts`), same as
-  `.github/workflows/build.yml`. `bun test` is Bun's own runner and fails all 8 unit tests (`document is not
-  defined`). `tests/e2e/*.test.ts` are `it.todo` placeholders only; no tauri-driver setup exists.
-- Backend: `cd src-tauri && cargo test`. On Linux it does not build as committed: `cocoa`, `objc`,
-  `core-graphics`, `core-foundation` are unconditional dependencies (E0455 in `core-graphics-types`), and
-  `generate_context!` needs `../dist` to exist. Branch `baocin/tests-whimper-cargo` (`d72ef12`) gates the crates;
-  `mkdir -p dist` covers the second. With both: 39 pass, 0 fail, 3 ignored (model-dependent).
-- Type check/build: `bun run build` (`tsc -b && vite build`).
-- Results above are from Manager jobs `tests-whimper-run` and `tests-whimper-cargo` on 2026-11-23 against the
-  `origin/main` line (base `c55b855`), not this checkout. Not re-run for this note: the checkout has no
-  `node_modules` and its Cargo.toml still fails on Linux. Real audio, hotkey, paste and inference have no automated coverage.
+| Check | Command or limit |
+| --- | --- |
+| Frontend | `bun run test --run` uses Vitest with jsdom. The 2026-11-24 merge checks at `6d4bbd1` reported eight passing tests. |
+| Type check and frontend build | `bun run build` passed at `6d4bbd1`. |
+| Backend | CI runs `cargo test --locked --manifest-path src-tauri/Cargo.toml` on macOS. The macOS-only dependencies now use a target guard. |
+| Linux backend | The enclosing `/home/aoi/kino/Cargo.toml` workspace blocked the merge check. Tauri also needs a frontend build in `dist/`. |
+| Live behavior | Real microphone input, synthesized keys, and inference require macOS checks with the model. |
 
 ## Last verified
-2026-11-23 on top of `c40a21f` (local `main`). Every path and symbol in "Find it here" checked by grep; commits since
-`db024b1` (4cb99de, c40a21f) touch only `src-tauri/Cargo.lock`. Uncommitted at inspection (unchanged since 2026-11-09):
-modified `.gitignore`, `README.md`, `src-tauri/src/lib.rs`, `src-tauri/src/paste/mod.rs`; untracked
-`src-tauri/src/copy_log.rs`, `AGENTS.md`, `.agent/`, `.factory/` (this file is not in git).
-Check drift with `git log --oneline c40a21f..HEAD`.
+2026-11-25, `6d4bbd1`. Reviewed the Nemotron merge, local text logs, and test changes on `main`.
