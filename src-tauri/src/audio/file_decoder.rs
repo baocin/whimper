@@ -4,7 +4,7 @@
 //! matching the same pipeline used by `microphone.rs`.
 
 use rubato::Resampler;
-use symphonia::core::audio::{AudioBufferRef, Signal};
+use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
@@ -105,7 +105,7 @@ pub fn decode_audio_file(path: &str) -> Result<Vec<f32>, String> {
         };
 
         // Convert to interleaved f32
-        let interleaved = audio_buf_to_f32(&decoded);
+        let interleaved = audio_buf_to_f32(decoded);
 
         // Mix down to mono
         let frame_count = interleaved.len() / channels;
@@ -165,80 +165,9 @@ pub fn decode_audio_file(path: &str) -> Result<Vec<f32>, String> {
 }
 
 /// Convert a symphonia `AudioBufferRef` to interleaved f32 samples.
-fn audio_buf_to_f32(buf: &AudioBufferRef<'_>) -> Vec<f32> {
-    match buf {
-        AudioBufferRef::F32(b) => {
-            let channels = b.spec().channels.count();
-            let frames = b.frames();
-            let mut out = vec![0.0f32; frames * channels];
-            for ch in 0..channels {
-                let plane = b.chan(ch);
-                for (i, &s) in plane.iter().enumerate() {
-                    out[i * channels + ch] = s;
-                }
-            }
-            out
-        }
-        AudioBufferRef::F64(b) => {
-            let channels = b.spec().channels.count();
-            let frames = b.frames();
-            let mut out = vec![0.0f32; frames * channels];
-            for ch in 0..channels {
-                let plane = b.chan(ch);
-                for (i, &s) in plane.iter().enumerate() {
-                    out[i * channels + ch] = s as f32;
-                }
-            }
-            out
-        }
-        AudioBufferRef::S16(b) => {
-            let channels = b.spec().channels.count();
-            let frames = b.frames();
-            let mut out = vec![0.0f32; frames * channels];
-            for ch in 0..channels {
-                let plane = b.chan(ch);
-                for (i, &s) in plane.iter().enumerate() {
-                    out[i * channels + ch] = s as f32 / 32768.0;
-                }
-            }
-            out
-        }
-        AudioBufferRef::S32(b) => {
-            let channels = b.spec().channels.count();
-            let frames = b.frames();
-            let mut out = vec![0.0f32; frames * channels];
-            for ch in 0..channels {
-                let plane = b.chan(ch);
-                for (i, &s) in plane.iter().enumerate() {
-                    out[i * channels + ch] = s as f32 / 2_147_483_648.0;
-                }
-            }
-            out
-        }
-        AudioBufferRef::U8(b) => {
-            let channels = b.spec().channels.count();
-            let frames = b.frames();
-            let mut out = vec![0.0f32; frames * channels];
-            for ch in 0..channels {
-                let plane = b.chan(ch);
-                for (i, &s) in plane.iter().enumerate() {
-                    out[i * channels + ch] = (s as f32 - 128.0) / 128.0;
-                }
-            }
-            out
-        }
-        AudioBufferRef::S24(b) => {
-            let channels = b.spec().channels.count();
-            let frames = b.frames();
-            let mut out = vec![0.0f32; frames * channels];
-            for ch in 0..channels {
-                let plane = b.chan(ch);
-                for (i, &s) in plane.iter().enumerate() {
-                    out[i * channels + ch] = s.0 as f32 / 8_388_608.0;
-                }
-            }
-            out
-        }
-        _ => Vec::new(),
-    }
+/// SampleBuffer handles every sample format the decoder can return.
+fn audio_buf_to_f32(buf: AudioBufferRef<'_>) -> Vec<f32> {
+    let mut sb = SampleBuffer::<f32>::new(buf.capacity() as u64, *buf.spec());
+    sb.copy_interleaved_ref(buf);
+    sb.samples().to_vec()
 }
