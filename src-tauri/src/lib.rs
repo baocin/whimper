@@ -130,32 +130,6 @@ async fn do_cancel_recording(app_handle: &AppHandle, state: &Arc<AppState>) {
 }
 
 #[tauri::command]
-async fn cancel_recording(
-    app_handle: AppHandle,
-    state: tauri::State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    do_cancel_recording(&app_handle, &state).await;
-    Ok(())
-}
-
-#[tauri::command]
-async fn hide_main_window(app_handle: AppHandle) -> Result<(), String> {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        window.hide().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn show_main_window(app_handle: AppHandle) -> Result<(), String> {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
 async fn cancel_file_transcription(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
     state.set_cancel_file_transcription(true);
     Ok(())
@@ -630,9 +604,6 @@ pub fn run() {
             start_download,
             cancel_download,
             load_model,
-            cancel_recording,
-            hide_main_window,
-            show_main_window,
             pick_and_transcribe_file,
             cancel_file_transcription,
         ])
