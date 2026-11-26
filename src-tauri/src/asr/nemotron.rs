@@ -213,7 +213,7 @@ impl NemotronAsr {
 
         tracing::info!(
             "Transcription: \"{}\" (RTF: {:.2})",
-            &text[..text.len().min(80)],
+            crate::preview::preview(&text, 80),
             rtf
         );
 

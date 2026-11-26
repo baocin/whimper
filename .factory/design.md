@@ -17,7 +17,8 @@ Read before changing the hotkey, audio pipeline, transcription, or text logs. Se
 | File transcription | `src-tauri/src/lib.rs` `pick_and_transcribe_file`; `src-tauri/src/audio/file_decoder.rs` `decode_audio_file` |
 | Model download (about 662 MB) | `src-tauri/src/download/mod.rs`; files under `$HOME/.whimper/models/` |
 | Clipboard and paste | `src-tauri/src/paste/mod.rs` `write_to_pasteboard`, `paste_text` |
-| Copied-text history | `src-tauri/src/copy_log.rs` `append`, `append_to` |
+| Copied-text history | `src-tauri/src/copy_log.rs` `append`, `append_to`; UI Copy button calls `lib.rs` `log_copied_text` |
+| Transcript prefixes in log lines (cuts on characters) | `src-tauri/src/preview.rs` `preview` |
 | UI | `src/App.tsx`, `src/components/{DownloadScreen,Overlay}.tsx`, `src/hooks/useDownload.ts` |
 | App permissions and packaging | `src-tauri/Info.plist`, `src-tauri/capabilities/`, `src-tauri/tauri.conf.json`, `.github/workflows/build.yml` |
 
