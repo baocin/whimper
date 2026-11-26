@@ -52,8 +52,6 @@ export default function DownloadScreen({ modelStatus, onStatusChange, healthWarn
   async function handleCopy() {
     if (!fileTranscript) return;
     await navigator.clipboard.writeText(fileTranscript);
-    // Not awaited: a logging failure must not block the copy.
-    invoke('log_copied_text', { text: fileTranscript }).catch(console.error);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }

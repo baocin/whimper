@@ -1,24 +1,15 @@
-//! macOS paste mechanism
-//!
-//! Saves transcript to NSPasteboard, reactivates the previous app,
-//! and simulates Cmd+V via CGEvent.
+//! macOS keystroke injection and app focus
 
 use anyhow::{anyhow, Result};
 
 #[cfg(target_os = "macos")]
 use cocoa::base::{id, nil};
 #[cfg(target_os = "macos")]
-use cocoa::foundation::{NSAutoreleasePool, NSString};
-#[cfg(target_os = "macos")]
-use core_graphics::event::{CGEvent, CGEventFlags, CGKeyCode};
+use core_graphics::event::{CGEvent, CGKeyCode};
 #[cfg(target_os = "macos")]
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 #[cfg(target_os = "macos")]
 use objc::{msg_send, sel, sel_impl, class};
-
-/// Key code for 'V' on macOS
-#[cfg(target_os = "macos")]
-const KEY_V: CGKeyCode = 9;
 
 /// Get the PID of the frontmost application
 #[cfg(target_os = "macos")]
@@ -37,28 +28,6 @@ pub fn get_frontmost_app_pid() -> Option<i32> {
 #[cfg(not(target_os = "macos"))]
 pub fn get_frontmost_app_pid() -> Option<i32> {
     None
-}
-
-/// Write text to the system pasteboard
-#[cfg(target_os = "macos")]
-pub fn write_to_pasteboard(text: &str) -> Result<()> {
-    unsafe {
-        let _pool = NSAutoreleasePool::new(nil);
-        let pasteboard: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let _: () = msg_send![pasteboard, clearContents];
-        let ns_string = NSString::alloc(nil).init_str(text);
-        let ns_string_type = NSString::alloc(nil).init_str("public.utf8-plain-text");
-        let result: bool = msg_send![pasteboard, setString: ns_string forType: ns_string_type];
-        if !result {
-            return Err(anyhow!("Failed to write to pasteboard"));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn write_to_pasteboard(_text: &str) -> Result<()> {
-    Err(anyhow!("Pasteboard not supported on this platform"))
 }
 
 /// Activate a specific application by PID
@@ -85,51 +54,9 @@ pub fn activate_app(_pid: i32) -> Result<()> {
     Err(anyhow!("App activation not supported on this platform"))
 }
 
-/// Simulate Cmd+V keystroke to paste from clipboard
-#[cfg(target_os = "macos")]
-pub fn simulate_paste() -> Result<()> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow!("Failed to create CGEventSource"))?;
-
-    let key_down = CGEvent::new_keyboard_event(source.clone(), KEY_V, true)
-        .map_err(|_| anyhow!("Failed to create key down event"))?;
-    key_down.set_flags(CGEventFlags::CGEventFlagCommand);
-
-    let key_up = CGEvent::new_keyboard_event(source, KEY_V, false)
-        .map_err(|_| anyhow!("Failed to create key up event"))?;
-    key_up.set_flags(CGEventFlags::CGEventFlagCommand);
-
-    key_down.post(core_graphics::event::CGEventTapLocation::HID);
-    key_up.post(core_graphics::event::CGEventTapLocation::HID);
-
-    Ok(())
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn simulate_paste() -> Result<()> {
-    Err(anyhow!("Paste simulation not supported on this platform"))
-}
-
-/// Full paste operation: write to pasteboard → activate previous app → simulate Cmd+V
-pub fn paste_text(text: &str, previous_pid: Option<i32>) -> Result<()> {
-    write_to_pasteboard(text)?;
-    if let Err(e) = crate::copy_log::append(text) {
-        tracing::error!("Failed to log copied text: {}", e);
-    }
-
-    if let Some(pid) = previous_pid {
-        // Small delay to let the app activate
-        activate_app(pid)?;
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-
-    simulate_paste()?;
-    Ok(())
-}
-
 // ── Live typing (streaming dictation) ────────────────────────────────────
 //
-// Text is injected as synthesized keystrokes rather than pasted, so the user's
+// Text is injected as synthesized keystrokes, so the user's
 // clipboard is never touched. Corrections are made by posting backspaces.
 
 /// Key code for Delete/Backspace on macOS

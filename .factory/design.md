@@ -16,8 +16,7 @@ Read before changing the hotkey, audio pipeline, transcription, or text logs. Se
 | Mic capture, pre-roll, resampling | `src-tauri/src/audio/{microphone,pipeline}.rs` |
 | File transcription | `src-tauri/src/lib.rs` `pick_and_transcribe_file`; `src-tauri/src/audio/file_decoder.rs` `decode_audio_file` |
 | Model download (about 662 MB) | `src-tauri/src/download/mod.rs`; files under `$HOME/.whimper/models/` |
-| Clipboard and paste | `src-tauri/src/paste/mod.rs` `write_to_pasteboard`, `paste_text` |
-| Copied-text history | `src-tauri/src/copy_log.rs` `append`, `append_to`; UI Copy button calls `lib.rs` `log_copied_text` |
+| App focus | `src-tauri/src/paste/mod.rs` `get_frontmost_app_pid`, `activate_app` |
 | Transcript prefixes in log lines (cuts on characters) | `src-tauri/src/preview.rs` `preview` |
 | UI | `src/App.tsx`, `src/components/{DownloadScreen,Overlay}.tsx`, `src/hooks/useDownload.ts` |
 | App permissions and packaging | `src-tauri/Info.plist`, `src-tauri/capabilities/`, `src-tauri/tauri.conf.json`, `.github/workflows/build.yml` |
@@ -28,8 +27,8 @@ Read before changing the hotkey, audio pipeline, transcription, or text logs. Se
 - Stopping keeps the live text by default. `WHIMPER_FINALIZE=1` runs noise reduction and silence trimming, then corrects the text already typed.
 - Escape stops dictation and attempts to erase the text typed during that utterance.
 - Models live under `$HOME/.whimper/models/`. Transcription runs locally after the model download.
-- Completed dictation can appear in the macOS app data file `log.txt`. Clipboard writes append the complete text to `$HOME/.whimper/copied-text.jsonl`.
-- The clipboard log uses mode 0600 when created. Log errors must allow paste to continue. Both logs contain private transcripts.
+- Completed dictation can appear in the macOS app data file `log.txt`. File transcripts have no history.
+- `log.txt` contains private transcripts.
 - The app needs macOS microphone and Accessibility permissions. The release workflow packages Apple Silicon builds.
 
 ## Checks

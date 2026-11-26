@@ -1,6 +1,5 @@
 mod asr;
 mod audio;
-mod copy_log;
 mod dictation;
 mod download;
 mod paste;
@@ -36,15 +35,6 @@ async fn check_health() -> Result<HealthStatus, String> {
         microphone_available: audio::microphone::is_microphone_available(),
         accessibility_granted: paste::check_accessibility(),
         model_files_present: download::is_model_downloaded(),
-    })
-}
-
-/// The webview writes the clipboard itself, so it reports the text for the copy history.
-#[tauri::command]
-async fn log_copied_text(text: String) -> Result<(), String> {
-    copy_log::append(&text).map_err(|e| {
-        tracing::error!("Failed to log copied text: {}", e);
-        e.to_string()
     })
 }
 
@@ -543,34 +533,22 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                     && !asr::NemotronAsr::is_hallucination(&transcript);
                 let final_text = if keep { transcript.as_str() } else { "" };
 
-                match typist {
-                    Some(t) => {
-                        // Small delay for overlay to close before touching the target app
-                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                if let Some(t) = typist {
+                    // Small delay for overlay to close before touching the target app
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
 
-                        if let Ok(mut t) = t.lock() {
-                            if t.aborted() {
-                                tracing::warn!(
-                                    "Live typing was aborted (focus moved); leaving {} typed char(s) as-is",
-                                    t.typed().chars().count()
-                                );
-                            } else if t.finish(final_text) {
-                                tracing::info!("Dictation reconciled");
-                            } else {
-                                tracing::warn!("Reconciliation skipped");
-                            }
+                    if let Ok(mut t) = t.lock() {
+                        if t.aborted() {
+                            tracing::warn!(
+                                "Live typing was aborted (focus moved); leaving {} typed char(s) as-is",
+                                t.typed().chars().count()
+                            );
+                        } else if t.finish(final_text) {
+                            tracing::info!("Dictation reconciled");
+                        } else {
+                            tracing::warn!("Reconciliation skipped");
                         }
                     }
-                    None if keep => {
-                        // No dictation session (shouldn't happen) — fall back to pasting.
-                        let prev_pid = *state.previous_app_pid.lock().await;
-                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                        match paste::paste_text(&transcript, prev_pid) {
-                            Ok(_) => tracing::info!("Paste succeeded"),
-                            Err(e) => tracing::error!("Paste failed: {}", e),
-                        }
-                    }
-                    None => {}
                 }
             }
         }
@@ -617,7 +595,6 @@ pub fn run() {
             load_model,
             pick_and_transcribe_file,
             cancel_file_transcription,
-            log_copied_text,
         ])
         .setup(move |app| {
             app.global_shortcut().register(alt_space)?;
