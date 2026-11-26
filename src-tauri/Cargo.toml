@@ -64,7 +64,6 @@ parakeet-rs = "0.3.7"
 cocoa = "0.25"
 objc = "0.2"
 core-graphics = "0.24"
-core-foundation = "0.9"
 
 [features]
 default = ["custom-protocol"]

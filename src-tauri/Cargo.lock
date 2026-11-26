@@ -6330,7 +6330,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "cocoa",
- "core-foundation 0.9.4",
  "core-graphics 0.24.0",
  "cpal",
  "dirs 5.0.1",
