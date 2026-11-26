@@ -211,8 +211,6 @@ pub fn start_pipeline_streaming(
                     cb(&filtered);
                 }
             }
-
-            preprocessor.flush();
         })?;
 
     let tx_for_mic = tx.clone();

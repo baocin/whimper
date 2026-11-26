@@ -63,11 +63,9 @@ async fn cancel_download(state: tauri::State<'_, Arc<AppState>>) -> Result<(), S
     Ok(())
 }
 
-#[tauri::command]
-async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
-    let model_dir = state::model_dir();
-    let dir_str = model_dir.to_string_lossy().to_string();
-
+/// Load the model into app state, then start the pre-roll mic. Used by the command and auto-load.
+async fn load_and_start(state: &Arc<AppState>) -> Result<(), String> {
+    let dir_str = state::model_dir().to_string_lossy().to_string();
     let asr_arc = state.asr.clone();
 
     tokio::task::spawn_blocking(move || {
@@ -82,10 +80,13 @@ async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String
     .map_err(|e| e.to_string())?
     .map_err(|e: String| e)?;
 
-    // Start background pre-roll mic
-    start_preroll_mic(&state);
-
+    start_preroll_mic(state);
     Ok(())
+}
+
+#[tauri::command]
+async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
+    load_and_start(&state).await
 }
 
 /// Shared cancel logic used by both the Tauri command and the ESC global shortcut.
@@ -127,32 +128,6 @@ async fn do_cancel_recording(app_handle: &AppHandle, state: &Arc<AppState>) {
 
         tracing::info!("Recording cancelled");
     }
-}
-
-#[tauri::command]
-async fn cancel_recording(
-    app_handle: AppHandle,
-    state: tauri::State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    do_cancel_recording(&app_handle, &state).await;
-    Ok(())
-}
-
-#[tauri::command]
-async fn hide_main_window(app_handle: AppHandle) -> Result<(), String> {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        window.hide().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn show_main_window(app_handle: AppHandle) -> Result<(), String> {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        window.show().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 #[tauri::command]
@@ -240,7 +215,7 @@ async fn pick_and_transcribe_file(
                 chunk.len() as f64 / 16000.0
             );
 
-            match asr.transcribe(chunk, false) {
+            match asr.transcribe(chunk) {
                 Ok(result) if !result.text.is_empty() => parts.push(result.text),
                 Ok(_) => tracing::debug!("Chunk {}/{} produced no speech", i + 1, total_chunks),
                 Err(e) => tracing::warn!("Chunk {}/{} failed: {}", i + 1, total_chunks, e),
@@ -502,7 +477,7 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                             .as_ref()
                             .ok_or_else(|| "Model not loaded".to_string())?;
                         // The accumulator holds raw audio — run the full batch pipeline.
-                        asr.transcribe(&audio_samples, false)
+                        asr.transcribe(&audio_samples)
                             .map(|r| r.text)
                             .map_err(|e| e.to_string())
                     })
@@ -630,9 +605,6 @@ pub fn run() {
             start_download,
             cancel_download,
             load_model,
-            cancel_recording,
-            hide_main_window,
-            show_main_window,
             pick_and_transcribe_file,
             cancel_file_transcription,
         ])
@@ -669,35 +641,14 @@ pub fn run() {
             let state_for_load = app_state.clone();
             if download::is_model_downloaded() {
                 tauri::async_runtime::spawn(async move {
-                    let model_dir = state::model_dir();
-                    let dir_str = model_dir.to_string_lossy().to_string();
-                    let asr_arc = state_for_load.asr.clone();
-
-                    let result = tokio::task::spawn_blocking(move || {
-                        let asr = asr::NemotronAsr::new();
-                        asr.load_model(&dir_str)?;
-                        Ok::<_, anyhow::Error>(asr)
-                    })
-                    .await;
-
-                    match result {
-                        Ok(Ok(asr)) => {
-                            if let Ok(mut guard) = asr_arc.lock() {
-                                *guard = Some(asr);
-                            }
+                    match load_and_start(&state_for_load).await {
+                        Ok(()) => {
                             let _ = app_handle2.emit("model-ready", ());
                             tracing::info!("Nemotron model auto-loaded successfully");
-
-                            // Start background pre-roll mic
-                            start_preroll_mic(&state_for_load);
-                        }
-                        Ok(Err(e)) => {
-                            tracing::error!("Failed to auto-load model: {}", e);
-                            let _ = app_handle2.emit("model-load-error", e.to_string());
                         }
                         Err(e) => {
-                            tracing::error!("Model loading task panicked: {}", e);
-                            let _ = app_handle2.emit("model-load-error", e.to_string());
+                            tracing::error!("Failed to auto-load model: {}", e);
+                            let _ = app_handle2.emit("model-load-error", e);
                         }
                     }
                 });

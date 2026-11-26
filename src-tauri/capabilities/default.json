@@ -4,8 +4,6 @@
   "permissions": [
     "core:default",
     "core:event:allow-listen",
-    "core:event:allow-emit",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister"
+    "core:event:allow-emit"
   ]
 }
