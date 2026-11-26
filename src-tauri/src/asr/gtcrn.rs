@@ -7,7 +7,6 @@
 use super::stft::{hann_window, istft, stft, FFT_SIZE, HOP_SIZE, NUM_BINS};
 use anyhow::{Context, Result};
 use rustfft::num_complex::Complex32;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Embedded GTCRN ONNX model (~523KB)
 const MODEL_BYTES: &[u8] = include_bytes!("../../models/gtcrn_simple.onnx");
@@ -20,7 +19,6 @@ const INTER_CACHE_LEN: usize = 2 * 1 * 33 * 16; // [2, 1, 33, 16]
 /// GTCRN speech enhancement processor
 pub struct GtcrnEnhancer {
     session: Option<ort::session::Session>,
-    model_loaded: AtomicBool,
     conv_cache: Vec<f32>,
     tra_cache: Vec<f32>,
     inter_cache: Vec<f32>,
@@ -30,7 +28,6 @@ impl GtcrnEnhancer {
     pub fn new() -> Self {
         Self {
             session: None,
-            model_loaded: AtomicBool::new(false),
             conv_cache: vec![0.0; CONV_CACHE_LEN],
             tra_cache: vec![0.0; TRA_CACHE_LEN],
             inter_cache: vec![0.0; INTER_CACHE_LEN],
@@ -56,13 +53,12 @@ impl GtcrnEnhancer {
             .map_err(|e| anyhow::anyhow!("Failed to load embedded GTCRN model: {e}"))?;
 
         self.session = Some(session);
-        self.model_loaded.store(true, Ordering::SeqCst);
         tracing::info!("GTCRN speech enhancement model loaded");
         Ok(())
     }
 
     pub fn is_loaded(&self) -> bool {
-        self.model_loaded.load(Ordering::SeqCst)
+        self.session.is_some()
     }
 
     /// Enhance a full audio buffer (16kHz mono f32) by denoising in the STFT domain.
