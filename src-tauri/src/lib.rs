@@ -62,11 +62,9 @@ async fn cancel_download(state: tauri::State<'_, Arc<AppState>>) -> Result<(), S
     Ok(())
 }
 
-#[tauri::command]
-async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
-    let model_dir = state::model_dir();
-    let dir_str = model_dir.to_string_lossy().to_string();
-
+/// Load the model into app state, then start the pre-roll mic. Used by the command and auto-load.
+async fn load_and_start(state: &Arc<AppState>) -> Result<(), String> {
+    let dir_str = state::model_dir().to_string_lossy().to_string();
     let asr_arc = state.asr.clone();
 
     tokio::task::spawn_blocking(move || {
@@ -81,10 +79,13 @@ async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String
     .map_err(|e| e.to_string())?
     .map_err(|e: String| e)?;
 
-    // Start background pre-roll mic
-    start_preroll_mic(&state);
-
+    start_preroll_mic(state);
     Ok(())
+}
+
+#[tauri::command]
+async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
+    load_and_start(&state).await
 }
 
 /// Shared cancel logic used by both the Tauri command and the ESC global shortcut.
@@ -638,35 +639,14 @@ pub fn run() {
             let state_for_load = app_state.clone();
             if download::is_model_downloaded() {
                 tauri::async_runtime::spawn(async move {
-                    let model_dir = state::model_dir();
-                    let dir_str = model_dir.to_string_lossy().to_string();
-                    let asr_arc = state_for_load.asr.clone();
-
-                    let result = tokio::task::spawn_blocking(move || {
-                        let asr = asr::NemotronAsr::new();
-                        asr.load_model(&dir_str)?;
-                        Ok::<_, anyhow::Error>(asr)
-                    })
-                    .await;
-
-                    match result {
-                        Ok(Ok(asr)) => {
-                            if let Ok(mut guard) = asr_arc.lock() {
-                                *guard = Some(asr);
-                            }
+                    match load_and_start(&state_for_load).await {
+                        Ok(()) => {
                             let _ = app_handle2.emit("model-ready", ());
                             tracing::info!("Nemotron model auto-loaded successfully");
-
-                            // Start background pre-roll mic
-                            start_preroll_mic(&state_for_load);
-                        }
-                        Ok(Err(e)) => {
-                            tracing::error!("Failed to auto-load model: {}", e);
-                            let _ = app_handle2.emit("model-load-error", e.to_string());
                         }
                         Err(e) => {
-                            tracing::error!("Model loading task panicked: {}", e);
-                            let _ = app_handle2.emit("model-load-error", e.to_string());
+                            tracing::error!("Failed to auto-load model: {}", e);
+                            let _ = app_handle2.emit("model-load-error", e);
                         }
                     }
                 });
