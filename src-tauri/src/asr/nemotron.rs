@@ -123,10 +123,7 @@ impl NemotronAsr {
             if let Ok(mut gtcrn_guard) = self.gtcrn.lock() {
                 if gtcrn_guard.is_loaded() {
                     gtcrn_guard.reset_state();
-                    let result = match &speech_mask {
-                        Some(mask) => gtcrn_guard.enhance_vad_gated(&buf, mask),
-                        None => gtcrn_guard.enhance(&buf),
-                    };
+                    let result = gtcrn_guard.enhance(&buf, speech_mask.as_deref());
                     match result {
                         Ok(enhanced) => {
                             tracing::info!(
