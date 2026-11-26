@@ -304,12 +304,6 @@ impl GtcrnEnhancer {
     }
 }
 
-impl Default for GtcrnEnhancer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

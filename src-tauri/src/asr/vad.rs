@@ -101,9 +101,3 @@ impl SileroVad {
         self.process_chunk(samples).unwrap_or(0.0) >= THRESHOLD
     }
 }
-
-impl Default for SileroVad {
-    fn default() -> Self {
-        Self::new()
-    }
-}
