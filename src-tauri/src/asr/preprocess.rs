@@ -1,28 +1,17 @@
 //! Audio preprocessing: high-pass filter, peak normalization, silence trimming.
 
 use super::stft::{hann_window, istft, stft, FFT_SIZE, HOP_SIZE, NUM_BINS};
+use super::streaming::BiquadState;
 use super::vad::SileroVad;
 use rustfft::num_complex::Complex32;
 
 /// Second-order Butterworth high-pass biquad at 80Hz for 16kHz sample rate.
 /// Removes desk vibrations, AC rumble, and handling noise.
 pub fn highpass_80hz(samples: &mut [f32]) {
-    // Pre-computed coefficients: 2nd-order Butterworth HPF, fc=80Hz, fs=16000Hz
-    const B0: f32 = 0.9853512;
-    const B1: f32 = -1.9707024;
-    const B2: f32 = 0.9853512;
-    const A1: f32 = -1.9706320;
-    const A2: f32 = 0.9707729;
-
-    let (mut x1, mut x2, mut y1, mut y2) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    // Same biquad as the live feed in streaming.rs: one set of coefficients.
+    let mut hp = BiquadState::new();
     for s in samples.iter_mut() {
-        let x0 = *s;
-        let y0 = B0 * x0 + B1 * x1 + B2 * x2 - A1 * y1 - A2 * y2;
-        x2 = x1;
-        x1 = x0;
-        y2 = y1;
-        y1 = y0;
-        *s = y0;
+        *s = hp.process(*s);
     }
 }
 
