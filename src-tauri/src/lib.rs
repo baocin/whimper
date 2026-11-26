@@ -240,7 +240,7 @@ async fn pick_and_transcribe_file(
                 chunk.len() as f64 / 16000.0
             );
 
-            match asr.transcribe(chunk, false) {
+            match asr.transcribe(chunk) {
                 Ok(result) if !result.text.is_empty() => parts.push(result.text),
                 Ok(_) => tracing::debug!("Chunk {}/{} produced no speech", i + 1, total_chunks),
                 Err(e) => tracing::warn!("Chunk {}/{} failed: {}", i + 1, total_chunks, e),
@@ -502,7 +502,7 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                             .as_ref()
                             .ok_or_else(|| "Model not loaded".to_string())?;
                         // The accumulator holds raw audio — run the full batch pipeline.
-                        asr.transcribe(&audio_samples, false)
+                        asr.transcribe(&audio_samples)
                             .map(|r| r.text)
                             .map_err(|e| e.to_string())
                     })
