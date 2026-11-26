@@ -32,26 +32,7 @@ pub fn trim_silence(samples: &[f32], vad: &mut SileroVad) -> (usize, usize) {
     const CHUNK_SIZE: usize = 512; // 32ms at 16kHz
     const PAD_SAMPLES: usize = 320; // 20ms at 16kHz
 
-    vad.reset_state();
-
-    let num_chunks = (samples.len() + CHUNK_SIZE - 1) / CHUNK_SIZE;
-    let mut speech_chunks: Vec<bool> = Vec::with_capacity(num_chunks);
-
-    for chunk in samples.chunks(CHUNK_SIZE) {
-        let padded;
-        let input = if chunk.len() < CHUNK_SIZE {
-            padded = {
-                let mut buf = vec![0.0f32; CHUNK_SIZE];
-                buf[..chunk.len()].copy_from_slice(chunk);
-                buf
-            };
-            &padded[..]
-        } else {
-            chunk
-        };
-        let is_speech = vad.process_chunk_threshold(input);
-        speech_chunks.push(is_speech);
-    }
+    let speech_chunks = vad_speech_mask(samples, vad);
 
     let first_speech = match speech_chunks.iter().position(|&s| s) {
         Some(i) => i,
