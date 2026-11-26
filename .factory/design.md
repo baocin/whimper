@@ -3,7 +3,7 @@
 ## Purpose / read when
 Whimper is a Tauri 2 dictation app for Apple Silicon Macs. It pairs a Rust backend with a React and TypeScript interface.
 Option+Space starts or stops dictation. Nemotron Speech Streaming EN 0.6B transcribes on-device and types into the focused app.
-Read before changing the hotkey, audio pipeline, transcription, or text logs. See `README.md` and `docs/PRD.md`.
+Read before changing the hotkey, audio pipeline, transcription, or text logs. See `README.md`.
 
 ## Find it here
 | Task / term | File and symbol |
