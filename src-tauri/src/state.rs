@@ -12,26 +12,16 @@ use crate::dictation::LiveTypist;
 pub enum ModelStatus {
     #[serde(rename = "not_downloaded")]
     NotDownloaded,
-    #[serde(rename = "downloading")]
-    Downloading {
-        progress: f64,
-        speed_mbps: f64,
-    },
     #[serde(rename = "downloaded")]
     Downloaded,
-    #[serde(rename = "loading")]
-    Loading,
     #[serde(rename = "ready")]
     Ready,
-    #[serde(rename = "error")]
-    Error { message: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HealthStatus {
     pub microphone_available: bool,
     pub accessibility_granted: bool,
-    pub model_files_present: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,17 +88,6 @@ pub fn model_dir() -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_model_status_serialization() {
-        let status = ModelStatus::Downloading {
-            progress: 0.5,
-            speed_mbps: 10.2,
-        };
-        let json = serde_json::to_string(&status).unwrap();
-        assert!(json.contains("downloading"));
-        assert!(json.contains("0.5"));
-    }
 
     #[test]
     fn test_model_dir_path() {

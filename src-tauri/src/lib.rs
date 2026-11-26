@@ -34,7 +34,6 @@ async fn check_health() -> Result<HealthStatus, String> {
     Ok(HealthStatus {
         microphone_available: audio::microphone::is_microphone_available(),
         accessibility_granted: paste::check_accessibility(),
-        model_files_present: download::is_model_downloaded(),
     })
 }
 
@@ -215,7 +214,7 @@ async fn pick_and_transcribe_file(
             );
 
             match asr.transcribe(chunk) {
-                Ok(result) if !result.text.is_empty() => parts.push(result.text),
+                Ok(text) if !text.is_empty() => parts.push(text),
                 Ok(_) => tracing::debug!("Chunk {}/{} produced no speech", i + 1, total_chunks),
                 Err(e) => tracing::warn!("Chunk {}/{} failed: {}", i + 1, total_chunks, e),
             }
@@ -477,7 +476,6 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                             .ok_or_else(|| "Model not loaded".to_string())?;
                         // The accumulator holds raw audio — run the full batch pipeline.
                         asr.transcribe(&audio_samples)
-                            .map(|r| r.text)
                             .map_err(|e| e.to_string())
                     })
                     .await
