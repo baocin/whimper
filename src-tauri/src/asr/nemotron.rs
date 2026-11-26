@@ -18,6 +18,14 @@ use std::time::Instant;
 /// Files that must be present in the model directory.
 pub const MODEL_FILES: &[&str] = &["encoder.onnx", "decoder_joint.onnx", "tokenizer.model"];
 
+/// Transcription result with timing info
+#[derive(Debug, Clone)]
+pub struct TranscriptionResult {
+    pub text: String,
+    pub processing_time_ms: u64,
+    pub audio_duration_ms: u64,
+}
+
 /// Nemotron streaming ASR engine.
 pub struct NemotronAsr {
     model: Mutex<Option<Nemotron>>,
@@ -90,7 +98,7 @@ impl NemotronAsr {
     }
 
     /// Transcribe audio samples to text (16kHz mono f32).
-    pub fn transcribe(&self, samples: &[f32]) -> Result<String> {
+    pub fn transcribe(&self, samples: &[f32]) -> Result<TranscriptionResult> {
         if samples.is_empty() {
             return Err(anyhow!("Audio samples are empty"));
         }
@@ -165,7 +173,11 @@ impl NemotronAsr {
                 let (trim_start, trim_end) = trim_silence(&buf, &mut vad_guard);
                 if trim_start >= trim_end {
                     tracing::debug!("No speech detected after VAD trimming");
-                    return Ok(String::new());
+                    return Ok(TranscriptionResult {
+                        text: String::new(),
+                        processing_time_ms: start.elapsed().as_millis() as u64,
+                        audio_duration_ms,
+                    });
                 }
                 &buf[trim_start..trim_end]
             } else {
@@ -205,7 +217,11 @@ impl NemotronAsr {
             rtf
         );
 
-        Ok(text)
+        Ok(TranscriptionResult {
+            text,
+            processing_time_ms,
+            audio_duration_ms,
+        })
     }
 
     /// Clear the streaming cache so the next chunk starts a fresh utterance.
@@ -296,13 +312,13 @@ mod tests {
         let samples = crate::audio::file_decoder::decode_audio_file(wav).expect("decode wav");
 
         let result = asr.transcribe(&samples).expect("transcribe");
-        println!("transcript: {:?}", result);
+        println!("transcript: {:?}", result.text);
 
-        let lower = result.to_lowercase();
+        let lower = result.text.to_lowercase();
         assert!(
             lower.contains("quick brown fox"),
             "expected 'quick brown fox', got {:?}",
-            result
+            result.text
         );
     }
 
