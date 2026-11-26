@@ -4,6 +4,7 @@ mod copy_log;
 mod dictation;
 mod download;
 mod paste;
+mod preview;
 mod state;
 
 use state::{AppState, HealthStatus, ModelStatus, RecordingState};
@@ -35,6 +36,15 @@ async fn check_health() -> Result<HealthStatus, String> {
         microphone_available: audio::microphone::is_microphone_available(),
         accessibility_granted: paste::check_accessibility(),
         model_files_present: download::is_model_downloaded(),
+    })
+}
+
+/// The webview writes the clipboard itself, so it reports the text for the copy history.
+#[tauri::command]
+async fn log_copied_text(text: String) -> Result<(), String> {
+    copy_log::append(&text).map_err(|e| {
+        tracing::error!("Failed to log copied text: {}", e);
+        e.to_string()
     })
 }
 
@@ -262,7 +272,7 @@ async fn pick_and_transcribe_file(
     tracing::info!(
         "File transcript ({} chars): {:?}",
         transcript.len(),
-        &transcript[..transcript.len().min(120)]
+        preview::preview(&transcript, 120)
     );
 
     Ok(Some(transcript))
@@ -635,6 +645,7 @@ pub fn run() {
             show_main_window,
             pick_and_transcribe_file,
             cancel_file_transcription,
+            log_copied_text,
         ])
         .setup(move |app| {
             app.global_shortcut().register(alt_space)?;
