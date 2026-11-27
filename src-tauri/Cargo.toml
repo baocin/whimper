@@ -58,7 +58,7 @@ symphonia = { version = "0.5", features = ["aac", "mp3", "isomp4", "pcm"] }
 rfd = "0.15"
 parakeet-rs = "0.3.7"
 
-# macOS APIs (CGEvent, NSWorkspace). Source uses them only under
+# macOS APIs (pasteboard, CGEvent, NSWorkspace). Source uses them only under
 # cfg(target_os = "macos"), so keep them out of non-Apple builds.
 [target.'cfg(target_os = "macos")'.dependencies]
 cocoa = "0.25"

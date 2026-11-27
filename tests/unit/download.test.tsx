@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import DownloadScreen from '../../src/components/DownloadScreen';
 import type { ModelStatus } from '../../src/types';
@@ -54,5 +54,22 @@ describe('DownloadScreen', () => {
     expect(mockOnStatusChange).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'downloading' }),
     );
+  });
+
+  it('logs the transcript after the Copy button writes the clipboard', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    vi.mocked(invoke).mockImplementation((cmd) =>
+      Promise.resolve(cmd === 'pick_and_transcribe_file' ? 'héllo 世界' : null),
+    );
+
+    render(<DownloadScreen modelStatus={{ kind: 'ready' }} onStatusChange={mockOnStatusChange} healthWarnings={[]} onDismissWarnings={vi.fn()} />);
+    fireEvent.click(screen.getByText('Transcribe File...'));
+    fireEvent.click(await screen.findByText('Copy to Clipboard'));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('log_copied_text', { text: 'héllo 世界' }),
+    );
+    expect(writeText).toHaveBeenCalledWith('héllo 世界');
   });
 });
