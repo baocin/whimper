@@ -19,7 +19,12 @@ struct BiquadState {
 
 impl BiquadState {
     fn new() -> Self {
-        Self { x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
+        Self {
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
     }
 
     /// Process one sample through the 80Hz Butterworth HPF.

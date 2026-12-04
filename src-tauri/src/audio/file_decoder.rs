@@ -20,18 +20,25 @@ const RESAMPLER_CHUNK_SIZE: usize = 1024;
 /// Returns an error string if the file cannot be opened or decoded.
 pub fn decode_audio_file(path: &str) -> Result<Vec<f32>, String> {
     // Open the file
-    let file = std::fs::File::open(path)
-        .map_err(|e| format!("Cannot open file: {e}"))?;
+    let file = std::fs::File::open(path).map_err(|e| format!("Cannot open file: {e}"))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     // Probe the file format
     let mut hint = Hint::new();
-    if let Some(ext) = std::path::Path::new(path).extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+    {
         hint.with_extension(ext);
     }
 
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| format!("Unsupported file format: {e}"))?;
 
     let mut format = probed.format;
@@ -46,11 +53,10 @@ pub fn decode_audio_file(path: &str) -> Result<Vec<f32>, String> {
     let track_id = track.id;
     let codec_params = track.codec_params.clone();
 
-    let native_sample_rate = codec_params.sample_rate
+    let native_sample_rate = codec_params
+        .sample_rate
         .ok_or_else(|| "Audio track has no sample rate".to_string())?;
-    let channels = codec_params.channels
-        .map(|c| c.count())
-        .unwrap_or(1);
+    let channels = codec_params.channels.map(|c| c.count()).unwrap_or(1);
 
     // Create decoder
     let mut decoder = symphonia::default::get_codecs()

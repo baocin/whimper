@@ -8,9 +8,7 @@ pub(super) const NUM_BINS: usize = FFT_SIZE / 2 + 1; // 257
 
 pub(super) fn hann_window(size: usize) -> Vec<f32> {
     (0..size)
-        .map(|n| {
-            0.5 * (1.0 - (2.0 * std::f32::consts::PI * n as f32 / size as f32).cos())
-        })
+        .map(|n| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * n as f32 / size as f32).cos()))
         .collect()
 }
 
