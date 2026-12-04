@@ -268,9 +268,7 @@ impl NemotronAsr {
             .model
             .lock()
             .map_err(|e| anyhow!("Model mutex poisoned: {}", e))?;
-        let model = guard
-            .as_mut()
-            .ok_or_else(|| anyhow!("Model not loaded"))?;
+        let model = guard.as_mut().ok_or_else(|| anyhow!("Model not loaded"))?;
 
         model
             .transcribe_chunk(samples)
@@ -327,12 +325,19 @@ mod tests {
     #[ignore]
     fn test_transcribes_known_phrase() {
         let dir = crate::state::model_dir();
-        assert!(dir.join("encoder.onnx").exists(), "model missing at {:?}", dir);
+        assert!(
+            dir.join("encoder.onnx").exists(),
+            "model missing at {:?}",
+            dir
+        );
 
         let asr = NemotronAsr::new();
         asr.load_model(&dir.to_string_lossy()).expect("load model");
 
-        let wav = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quick_brown_fox.wav");
+        let wav = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/quick_brown_fox.wav"
+        );
         let samples = crate::audio::file_decoder::decode_audio_file(wav).expect("decode wav");
 
         let result = asr.transcribe(&samples, false).expect("transcribe");
@@ -358,12 +363,19 @@ mod tests {
     #[ignore]
     fn test_streaming_chunk_latency() {
         let dir = crate::state::model_dir();
-        assert!(dir.join("encoder.onnx").exists(), "model missing at {:?}", dir);
+        assert!(
+            dir.join("encoder.onnx").exists(),
+            "model missing at {:?}",
+            dir
+        );
 
         let asr = NemotronAsr::new();
         asr.load_model(&dir.to_string_lossy()).expect("load model");
 
-        let wav = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quick_brown_fox.wav");
+        let wav = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/quick_brown_fox.wav"
+        );
         let base = crate::audio::file_decoder::decode_audio_file(wav).expect("decode wav");
 
         // Repeat the fixture out to ~60s of continuous speech.
@@ -413,11 +425,14 @@ mod tests {
             worst,
             BUDGET_MS
         );
-        println!("warm-up peak: {}ms", timings[..WARMUP_CHUNKS.min(timings.len())]
-            .iter()
-            .copied()
-            .max()
-            .unwrap_or(0));
+        println!(
+            "warm-up peak: {}ms",
+            timings[..WARMUP_CHUNKS.min(timings.len())]
+                .iter()
+                .copied()
+                .max()
+                .unwrap_or(0)
+        );
 
         // Median is what determines whether the stream keeps up over an
         // utterance; isolated spikes are absorbed by the pipeline's buffering.
@@ -441,12 +456,19 @@ mod tests {
     #[ignore]
     fn test_streaming_endurance() {
         let dir = crate::state::model_dir();
-        assert!(dir.join("encoder.onnx").exists(), "model missing at {:?}", dir);
+        assert!(
+            dir.join("encoder.onnx").exists(),
+            "model missing at {:?}",
+            dir
+        );
 
         let asr = NemotronAsr::new();
         asr.load_model(&dir.to_string_lossy()).expect("load model");
 
-        let wav = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quick_brown_fox.wav");
+        let wav = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/quick_brown_fox.wav"
+        );
         let base = crate::audio::file_decoder::decode_audio_file(wav).expect("decode wav");
 
         const CHUNK: usize = 8960; // 560ms
@@ -469,13 +491,18 @@ mod tests {
         asr.reset_stream().expect("reset");
 
         let rss_start = rss_mb();
-        println!("start rss={}MB, feeding {} minutes continuous", rss_start, MINUTES);
+        println!(
+            "start rss={}MB, feeding {} minutes continuous",
+            rss_start, MINUTES
+        );
 
         let mut timings: Vec<u128> = Vec::with_capacity(total_chunks);
         let mut cursor = 0usize;
 
         for i in 0..total_chunks {
-            let chunk: Vec<f32> = (0..CHUNK).map(|j| base[(cursor + j) % base.len()]).collect();
+            let chunk: Vec<f32> = (0..CHUNK)
+                .map(|j| base[(cursor + j) % base.len()])
+                .collect();
             cursor += CHUNK;
 
             let started = Instant::now();

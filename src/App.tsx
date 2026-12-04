@@ -51,6 +51,14 @@ function MainWindow() {
     return () => { unlisten.then(fn => fn()); };
   }, []);
 
+  // Listen for microphone start failures (dead or busy mic)
+  useEffect(() => {
+    const unlisten = listen<string>('mic-error', (event) => {
+      setHealthWarnings(prev => [...prev, `Microphone error: ${event.payload}`]);
+    });
+    return () => { unlisten.then(fn => fn()); };
+  }, []);
+
   const dismissWarnings = () => {
     setHealthWarnings([]);
   };

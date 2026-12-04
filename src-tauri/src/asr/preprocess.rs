@@ -220,7 +220,12 @@ pub fn rms_normalize(samples: &mut [f32]) {
         *s = (*s * gain).clamp(-1.0, 1.0);
     }
 
-    tracing::debug!("RMS normalize: rms={:.4} ({:.1} dB), gain={:.2}x", rms, rms_db, gain);
+    tracing::debug!(
+        "RMS normalize: rms={:.4} ({:.1} dB), gain={:.2}x",
+        rms,
+        rms_db,
+        gain
+    );
 }
 
 #[cfg(test)]
@@ -273,7 +278,11 @@ mod tests {
         rms_normalize(&mut buf);
         let rms: f32 = (buf.iter().map(|s| s * s).sum::<f32>() / buf.len() as f32).sqrt();
         let rms_db = 20.0 * rms.log10();
-        assert!((rms_db - (-20.0)).abs() < 1.0, "RMS should be ~-20 dBFS, got {:.1}", rms_db);
+        assert!(
+            (rms_db - (-20.0)).abs() < 1.0,
+            "RMS should be ~-20 dBFS, got {:.1}",
+            rms_db
+        );
     }
 
     #[test]
@@ -283,7 +292,11 @@ mod tests {
         rms_normalize(&mut buf);
         let rms: f32 = (buf.iter().map(|s| s * s).sum::<f32>() / buf.len() as f32).sqrt();
         let rms_db = 20.0 * rms.log10();
-        assert!((rms_db - (-20.0)).abs() < 1.0, "RMS should be ~-20 dBFS, got {:.1}", rms_db);
+        assert!(
+            (rms_db - (-20.0)).abs() < 1.0,
+            "RMS should be ~-20 dBFS, got {:.1}",
+            rms_db
+        );
     }
 
     #[test]

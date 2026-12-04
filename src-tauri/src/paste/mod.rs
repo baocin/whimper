@@ -14,7 +14,7 @@ use core_graphics::event::{CGEvent, CGEventFlags, CGKeyCode};
 #[cfg(target_os = "macos")]
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 #[cfg(target_os = "macos")]
-use objc::{msg_send, sel, sel_impl, class};
+use objc::{class, msg_send, sel, sel_impl};
 
 /// Key code for 'V' on macOS
 #[cfg(target_os = "macos")]
@@ -282,7 +282,10 @@ mod tests {
             .join()
             .expect("thread panicked");
 
-        println!("frontmost pid: main={:?} background={:?}", on_main, off_main);
+        println!(
+            "frontmost pid: main={:?} background={:?}",
+            on_main, off_main
+        );
         assert_eq!(
             on_main, off_main,
             "NSWorkspace returned a different frontmost pid off the main thread"

@@ -82,8 +82,8 @@ impl SileroVad {
         let state = Tensor::from_array(([2usize, 1usize, 128usize], self.state.clone()))
             .context("Failed to create state tensor")?;
 
-        let sr = Tensor::from_array(([1usize], vec![16000i64]))
-            .context("Failed to create sr tensor")?;
+        let sr =
+            Tensor::from_array(([1usize], vec![16000i64])).context("Failed to create sr tensor")?;
 
         let session = self.session.as_mut().unwrap();
         let outputs = session

@@ -142,7 +142,10 @@ pub fn start_preroll(buffer: Arc<PreRollBuffer>) -> Result<PipelineHandle> {
         buffer.push(samples);
     }))?;
 
-    tracing::info!("Pre-roll mic started ({}ms buffer)", PREROLL_CAPACITY * 1000 / 16000);
+    tracing::info!(
+        "Pre-roll mic started ({}ms buffer)",
+        PREROLL_CAPACITY * 1000 / 16000
+    );
 
     Ok(PipelineHandle {
         mic_stream: Some(stream),
@@ -163,7 +166,11 @@ pub fn start_pipeline(preroll: Option<&PreRollBuffer>) -> Result<PipelineHandle>
     if let Some(pr) = preroll {
         let pre = pr.drain();
         if !pre.is_empty() {
-            tracing::info!("Prepending {} pre-roll samples ({:.0}ms)", pre.len(), pre.len() as f64 / 16.0);
+            tracing::info!(
+                "Prepending {} pre-roll samples ({:.0}ms)",
+                pre.len(),
+                pre.len() as f64 / 16.0
+            );
             if let Ok(mut acc) = accumulator.lock() {
                 *acc = pre;
             }
