@@ -33,12 +33,6 @@ rustfft = "6"
 # HTTP client for model download
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 
-# macOS APIs (pasteboard, CGEvent, NSWorkspace)
-cocoa = "0.25"
-objc = "0.2"
-core-graphics = "0.24"
-core-foundation = "0.9"
-
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -57,6 +51,9 @@ parking_lot = "0.12"
 # Futures
 futures-util = "0.3"
 
+# Model download checksum
+sha2 = "0.10"
+
 # System info (disk space check)
 sysinfo = "0.32"
 
@@ -70,6 +67,18 @@ symphonia = { version = "0.5", features = ["aac", "mp3", "isomp4", "pcm"] }
 # Native file picker dialog
 rfd = "0.15"
 parakeet-rs = "0.3.7"
+
+# macOS APIs (pasteboard, CGEvent, NSWorkspace). Gated so the crate and its tests
+# also build on Linux.
+[target.'cfg(target_os = "macos")'.dependencies]
+cocoa = "0.25"
+objc = "0.2"
+core-graphics = "0.24"
+core-foundation = "0.9"
+
+[dev-dependencies]
+tokio = { version = "1.42", features = ["net", "io-util"] }
+tempfile = "3"
 
 [features]
 default = ["custom-protocol"]

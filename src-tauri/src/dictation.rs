@@ -17,6 +17,31 @@ use std::sync::{Arc, Mutex};
 /// feeding it the preprocessor's small batches directly would be quadratic.
 const CHUNK_SAMPLES: usize = 8960;
 
+/// Keystroke sink. The real one posts CGEvents; tests swap in a recorder.
+pub trait Keys: Send {
+    fn type_text(&mut self, text: &str) -> anyhow::Result<()>;
+    fn backspace(&mut self, count: usize) -> anyhow::Result<()>;
+}
+
+struct RealKeys;
+
+impl Keys for RealKeys {
+    fn type_text(&mut self, text: &str) -> anyhow::Result<()> {
+        paste::type_text(text)
+    }
+    fn backspace(&mut self, count: usize) -> anyhow::Result<()> {
+        paste::press_backspace(count)
+    }
+}
+
+/// Cut to at most `n` chars without splitting a UTF-8 sequence (for log lines).
+pub fn truncate_chars(s: &str, n: usize) -> &str {
+    match s.char_indices().nth(n) {
+        Some((i, _)) => &s[..i],
+        None => s,
+    }
+}
+
 /// Tracks what has actually been typed into the target app during one utterance.
 ///
 /// ponytail: no focus tracking. Keystrokes go wherever focus happens to be —
@@ -26,10 +51,15 @@ pub struct LiveTypist {
     pending: Vec<f32>,
     typed: String,
     aborted: bool,
+    keys: Box<dyn Keys>,
 }
 
 impl LiveTypist {
     pub fn new(asr: Arc<Mutex<Option<NemotronAsr>>>) -> Self {
+        Self::with_keys(asr, Box::new(RealKeys))
+    }
+
+    pub fn with_keys(asr: Arc<Mutex<Option<NemotronAsr>>>, keys: Box<dyn Keys>) -> Self {
         if let Ok(guard) = asr.lock() {
             if let Some(a) = guard.as_ref() {
                 let _ = a.reset_stream();
@@ -41,6 +71,7 @@ impl LiveTypist {
             pending: Vec::with_capacity(CHUNK_SAMPLES * 2),
             typed: String::new(),
             aborted: false,
+            keys,
         }
     }
 
@@ -108,14 +139,18 @@ impl LiveTypist {
             return;
         }
 
-        if let Err(e) = paste::type_text(&text) {
+        if let Err(e) = self.keys.type_text(&text) {
             tracing::error!("Live typing failed: {}", e);
             self.aborted = true;
             return;
         }
 
         self.typed.push_str(&text);
-        tracing::info!("typed {:?} (total {} chars)", text, self.typed.chars().count());
+        tracing::info!(
+            "typed {:?} (total {} chars)",
+            text,
+            self.typed.chars().count()
+        );
     }
 
     /// Flush any partial chunk so the tail of the utterance is typed too.
@@ -141,20 +176,102 @@ impl LiveTypist {
         tracing::info!(
             "Reconciling: backspace {} char(s), type {:?}",
             to_delete,
-            &to_type[..to_type.len().min(60)]
+            truncate_chars(&to_type, 60)
         );
 
-        if let Err(e) = paste::press_backspace(to_delete) {
+        if let Err(e) = self.keys.backspace(to_delete) {
             tracing::error!("Backspace failed: {}", e);
             return false;
         }
 
-        if let Err(e) = paste::type_text(&to_type) {
+        if let Err(e) = self.keys.type_text(&to_type) {
             tracing::error!("Correction typing failed: {}", e);
             return false;
         }
 
         self.typed = final_text.to_string();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Log(Arc<Mutex<Vec<String>>>);
+
+    struct Fake {
+        log: Arc<Mutex<Vec<String>>>,
+        fail_backspace: bool,
+    }
+
+    impl Keys for Fake {
+        fn type_text(&mut self, t: &str) -> anyhow::Result<()> {
+            self.log.lock().unwrap().push(format!("type:{t}"));
+            Ok(())
+        }
+        fn backspace(&mut self, n: usize) -> anyhow::Result<()> {
+            if self.fail_backspace {
+                anyhow::bail!("denied");
+            }
+            self.log.lock().unwrap().push(format!("bs:{n}"));
+            Ok(())
+        }
+    }
+
+    fn typist(initial: &str, fail_backspace: bool) -> (LiveTypist, Arc<Mutex<Vec<String>>>) {
+        let log = Log::default().0;
+        let mut t = LiveTypist::with_keys(
+            Arc::new(Mutex::new(None)),
+            Box::new(Fake {
+                log: log.clone(),
+                fail_backspace,
+            }),
+        );
+        t.typed = initial.to_string();
+        (t, log)
+    }
+
+    #[test]
+    fn test_truncate_chars_is_char_safe() {
+        let s = "é".repeat(100);
+        assert_eq!(truncate_chars(&s, 60).chars().count(), 60);
+        assert_eq!(truncate_chars("abc", 60), "abc");
+        assert_eq!(truncate_chars("", 5), "");
+    }
+
+    #[test]
+    fn test_finish_multibyte_does_not_panic() {
+        // 40 two-byte chars: byte len 80 > 60 but the old slice split a char.
+        let (mut t, log) = typist("", false);
+        let text = "é".repeat(40);
+        assert!(t.finish(&text));
+        assert_eq!(
+            log.lock().unwrap().as_slice(),
+            ["bs:0".to_string(), format!("type:{text}")]
+        );
+    }
+
+    #[test]
+    fn test_finish_backspaces_divergent_tail() {
+        let (mut t, log) = typist("hello wurld", false);
+        assert!(t.finish("hello world"));
+        assert_eq!(log.lock().unwrap().as_slice(), ["bs:4", "type:orld"]);
+        assert_eq!(t.typed(), "hello world");
+    }
+
+    #[test]
+    fn test_finish_noop_when_matching() {
+        let (mut t, log) = typist("same", false);
+        assert!(t.finish("same"));
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_finish_failure_keeps_typed_and_reports_false() {
+        let (mut t, _log) = typist("abc", true);
+        assert!(!t.finish("abd"));
+        assert_eq!(t.typed(), "abc");
     }
 }

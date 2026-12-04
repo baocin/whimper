@@ -13,10 +13,7 @@ pub enum ModelStatus {
     #[serde(rename = "not_downloaded")]
     NotDownloaded,
     #[serde(rename = "downloading")]
-    Downloading {
-        progress: f64,
-        speed_mbps: f64,
-    },
+    Downloading { progress: f64, speed_mbps: f64 },
     #[serde(rename = "downloaded")]
     Downloaded,
     #[serde(rename = "loading")]
@@ -37,6 +34,9 @@ pub struct HealthStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingState {
     Idle,
+    /// Hotkey accepted, mic is starting. The lock is NOT held in this state, so a
+    /// second hotkey or ESC press is ignored instead of queueing behind the mic poll.
+    Starting,
     Listening,
 }
 
@@ -74,6 +74,40 @@ impl AppState {
         }
     }
 
+    /// Idle -> Starting. False (and no change) in any other state.
+    pub async fn begin_start(&self) -> bool {
+        let mut r = self.recording_state.lock().await;
+        if *r == RecordingState::Idle {
+            *r = RecordingState::Starting;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Starting -> Listening when `ok`, otherwise Starting -> Idle.
+    pub async fn finish_start(&self, ok: bool) {
+        let mut r = self.recording_state.lock().await;
+        if *r == RecordingState::Starting {
+            *r = if ok {
+                RecordingState::Listening
+            } else {
+                RecordingState::Idle
+            };
+        }
+    }
+
+    /// Listening -> Idle. True if it was Listening, so only one caller stops a session.
+    pub async fn end_listening(&self) -> bool {
+        let mut r = self.recording_state.lock().await;
+        if *r == RecordingState::Listening {
+            *r = RecordingState::Idle;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn is_download_cancelled(&self) -> bool {
         self.cancel_download.load(Ordering::SeqCst)
     }
@@ -87,7 +121,8 @@ impl AppState {
     }
 
     pub fn set_cancel_file_transcription(&self, cancel: bool) {
-        self.cancel_file_transcription.store(cancel, Ordering::SeqCst);
+        self.cancel_file_transcription
+            .store(cancel, Ordering::SeqCst);
     }
 }
 
@@ -116,6 +151,46 @@ mod tests {
     fn test_model_dir_path() {
         let dir = model_dir();
         assert!(dir.ends_with(".whimper/models/nemotron-int4"));
+    }
+
+    #[tokio::test]
+    async fn test_recording_start_stop_cycle() {
+        let st = AppState::new();
+        assert!(st.begin_start().await);
+        assert_eq!(*st.recording_state.lock().await, RecordingState::Starting);
+        assert!(
+            !st.begin_start().await,
+            "second hotkey while starting is ignored"
+        );
+        assert!(!st.end_listening().await, "stop while starting is ignored");
+        st.finish_start(true).await;
+        assert_eq!(*st.recording_state.lock().await, RecordingState::Listening);
+        assert!(!st.begin_start().await);
+        assert!(st.end_listening().await);
+        assert!(!st.end_listening().await, "only one stop wins");
+        assert_eq!(*st.recording_state.lock().await, RecordingState::Idle);
+    }
+
+    #[tokio::test]
+    async fn test_failed_start_returns_to_idle() {
+        let st = AppState::new();
+        assert!(st.begin_start().await);
+        st.finish_start(false).await;
+        assert_eq!(*st.recording_state.lock().await, RecordingState::Idle);
+        assert!(st.begin_start().await, "can retry after failure");
+    }
+
+    #[tokio::test]
+    async fn test_lock_not_held_during_starting() {
+        let st = AppState::new();
+        assert!(st.begin_start().await);
+        // Would hang if the lock were held across the mic poll.
+        let r = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            st.recording_state.lock(),
+        )
+        .await;
+        assert!(r.is_ok());
     }
 
     #[test]

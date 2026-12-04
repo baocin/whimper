@@ -10,13 +10,10 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-
 // ─��� Tauri Commands ────────────────────────────────────────────────────────
 
 #[tauri::command]
-async fn check_model_status(
-    state: tauri::State<'_, Arc<AppState>>,
-) -> Result<ModelStatus, String> {
+async fn check_model_status(state: tauri::State<'_, Arc<AppState>>) -> Result<ModelStatus, String> {
     if download::is_model_downloaded() {
         if let Ok(guard) = state.asr.lock() {
             if guard.is_some() {
@@ -62,74 +59,98 @@ async fn cancel_download(state: tauri::State<'_, Arc<AppState>>) -> Result<(), S
     Ok(())
 }
 
-#[tauri::command]
-async fn load_model(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
-    let model_dir = state::model_dir();
-    let dir_str = model_dir.to_string_lossy().to_string();
-
+/// Load the model from `dir` and record the outcome in `model_status`.
+/// A failure leaves `Error`, never a stuck `Loading`.
+async fn run_load_model(state: &Arc<AppState>, dir: String) -> Result<(), String> {
     *state.model_status.lock().await = ModelStatus::Loading;
 
     let asr_arc = state.asr.clone();
-
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
         let asr = asr::NemotronAsr::new();
-        asr.load_model(&dir_str).map_err(|e| e.to_string())?;
-        if let Ok(mut guard) = asr_arc.lock() {
-            *guard = Some(asr);
-        }
+        asr.load_model(&dir).map_err(|e| e.to_string())?;
+        let mut guard = asr_arc.lock().map_err(|e| format!("ASR lock: {}", e))?;
+        *guard = Some(asr);
         Ok::<(), String>(())
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e: String| e)?;
+    .map_err(|e| format!("Model loading task panicked: {}", e))
+    .and_then(|r| r);
 
-    *state.model_status.lock().await = ModelStatus::Ready;
+    match &result {
+        Ok(()) => *state.model_status.lock().await = ModelStatus::Ready,
+        Err(message) => {
+            *state.model_status.lock().await = ModelStatus::Error {
+                message: message.clone(),
+            }
+        }
+    }
+    result
+}
+
+#[tauri::command]
+async fn load_model(
+    app_handle: AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let dir = state::model_dir().to_string_lossy().to_string();
+    if let Err(e) = run_load_model(state.inner(), dir).await {
+        let _ = app_handle.emit("model-load-error", e.clone());
+        return Err(e);
+    }
 
     // Start background pre-roll mic
     start_preroll_mic(&state);
-
     Ok(())
 }
 
 /// Shared cancel logic used by both the Tauri command and the ESC global shortcut.
 async fn do_cancel_recording(app_handle: &AppHandle, state: &Arc<AppState>) {
-    let mut recording = state.recording_state.lock().await;
-    if *recording == RecordingState::Listening {
-        *recording = RecordingState::Idle;
-        drop(recording);
+    if !state.end_listening().await {
+        return;
+    }
 
-        // Unregister ESC shortcut
-        unregister_escape(app_handle);
+    // Unregister ESC shortcut
+    unregister_escape(app_handle);
 
-        // Stop mic stream (don't process audio on cancel)
-        if let Ok(mut guard) = state.mic_stream.lock() {
-            if let Some(handle) = guard.take() {
-                handle.stop_mic();
-            }
+    // Stop mic stream (don't process audio on cancel) and erase anything already
+    // typed — cancel means "leave no trace". finish("") reconciles to empty and
+    // keeps the focus guard. Both block (thread join, keystrokes), so run off the
+    // async runtime.
+    let st = state.clone();
+    let erased = tokio::task::spawn_blocking(move || {
+        let handle = st.mic_stream.lock().ok().and_then(|mut g| g.take());
+        if let Some(handle) = handle {
+            handle.stop_mic();
         }
-
-        // Erase anything already typed — cancel means "leave no trace".
-        // finish("") reconciles to empty, and keeps the focus guard.
-        let typist = state.live_typist.lock().ok().and_then(|mut g| g.take());
+        let typist = st.live_typist.lock().ok().and_then(|mut g| g.take());
         if let Some(t) = typist {
             if let Ok(mut t) = t.lock() {
                 let n = t.typed().chars().count();
                 if n > 0 && t.finish("") {
-                    tracing::info!("Cancelled: erased {} typed char(s)", n);
+                    return n;
                 }
             }
         }
-
-        // Hide overlay window
-        if let Some(window) = app_handle.get_webview_window("overlay") {
-            let _ = window.hide();
-        }
-
-        // Restart pre-roll mic
-        start_preroll_mic(state);
-
-        tracing::info!("Recording cancelled");
+        0
+    })
+    .await
+    .unwrap_or_else(|e| {
+        tracing::error!("Cancel task panicked: {}", e);
+        0
+    });
+    if erased > 0 {
+        tracing::info!("Cancelled: erased {} typed char(s)", erased);
     }
+
+    // Hide overlay window
+    if let Some(window) = app_handle.get_webview_window("overlay") {
+        let _ = window.hide();
+    }
+
+    // Restart pre-roll mic
+    start_preroll_mic(state);
+
+    tracing::info!("Recording cancelled");
 }
 
 #[tauri::command]
@@ -227,7 +248,11 @@ async fn pick_and_transcribe_file(
 
         for (i, chunk) in samples.chunks(CHUNK_SAMPLES).enumerate() {
             if state_arc.is_file_transcription_cancelled() {
-                tracing::info!("File transcription cancelled at chunk {}/{}", i, total_chunks);
+                tracing::info!(
+                    "File transcription cancelled at chunk {}/{}",
+                    i,
+                    total_chunks
+                );
                 break;
             }
 
@@ -264,8 +289,8 @@ async fn pick_and_transcribe_file(
 
     tracing::info!(
         "File transcript ({} chars): {:?}",
-        transcript.len(),
-        &transcript[..transcript.len().min(120)]
+        transcript.chars().count(),
+        dictation::truncate_chars(&transcript, 120)
     );
 
     Ok(Some(transcript))
@@ -336,10 +361,18 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
     let state = state.clone();
 
     tauri::async_runtime::spawn(async move {
-        let mut recording = state.recording_state.lock().await;
+        // The lock is only held for the state flip, never across mic setup, so a
+        // slow or dead mic cannot block ESC or a second hotkey press.
+        let current = *state.recording_state.lock().await;
 
-        match *recording {
+        match current {
+            RecordingState::Starting => {
+                tracing::info!("Hotkey ignored: recording is starting");
+            }
             RecordingState::Idle => {
+                if !state.begin_start().await {
+                    return;
+                }
                 // Nothing is announced to the user until the model is loaded AND the
                 // microphone is actually delivering samples. Everything below is setup;
                 // the overlay only appears once both are true.
@@ -352,6 +385,7 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                     .unwrap_or(false);
                 if !model_ready {
                     tracing::warn!("Model not loaded, ignoring hotkey");
+                    state.finish_start(false).await;
                     return;
                 }
 
@@ -391,6 +425,8 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                     Err(e) => {
                         tracing::error!("Failed to start audio pipeline: {}", e);
                         start_preroll_mic(&state);
+                        state.finish_start(false).await;
+                        let _ = app.emit("mic-error", format!("Could not start microphone: {}", e));
                         return;
                     }
                 };
@@ -415,10 +451,13 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                         "Microphone produced no audio within {}ms — not starting",
                         MIC_START_POLLS * MIC_START_POLL_INTERVAL_MS
                     );
-                    handle.stop_mic();
-                    drop(handle);
+                    let _ = tokio::task::spawn_blocking(move || {
+                        handle.stop_mic();
+                    })
+                    .await;
                     let _ = app.emit("mic-error", "Microphone produced no audio");
                     start_preroll_mic(&state);
+                    state.finish_start(false).await;
                     return;
                 }
 
@@ -430,9 +469,8 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                     *guard = Some(typist);
                 }
 
-                *recording = RecordingState::Listening;
+                state.finish_start(true).await;
                 tracing::info!("Recording started (mic confirmed live)");
-                drop(recording);
 
                 register_escape(&app);
 
@@ -447,27 +485,34 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                 }
             }
             RecordingState::Listening => {
-                *recording = RecordingState::Idle;
-                drop(recording);
+                if !state.end_listening().await {
+                    return;
+                }
 
                 // Unregister ESC shortcut
                 unregister_escape(&app);
 
                 // Finalize pipeline: stop mic, get audio buffer. This joins the
                 // processing thread, so the typist is no longer being fed after it.
-                let audio_samples = if let Ok(mut guard) = state.mic_stream.lock() {
-                    guard.take().map(|h| h.finalize()).unwrap_or_default()
-                } else {
-                    Vec::new()
-                };
-
-                // Type the tail of the utterance that never filled a full chunk.
-                let typist = state.live_typist.lock().ok().and_then(|mut g| g.take());
-                if let Some(ref t) = typist {
-                    if let Ok(mut t) = t.lock() {
-                        t.flush();
+                // Then type the tail that never filled a full chunk. Both block, so
+                // they run off the async runtime.
+                let st = state.clone();
+                let (audio_samples, typist) = tokio::task::spawn_blocking(move || {
+                    let handle = st.mic_stream.lock().ok().and_then(|mut g| g.take());
+                    let samples = handle.map(|h| h.finalize()).unwrap_or_default();
+                    let typist = st.live_typist.lock().ok().and_then(|mut g| g.take());
+                    if let Some(ref t) = typist {
+                        if let Ok(mut t) = t.lock() {
+                            t.flush();
+                        }
                     }
-                }
+                    (samples, typist)
+                })
+                .await
+                .unwrap_or_else(|e| {
+                    tracing::error!("Stop task panicked: {}", e);
+                    (Vec::new(), None)
+                });
 
                 tracing::info!(
                     "Recording stopped, {} samples ({:.1}s)",
@@ -566,26 +611,36 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                         // Small delay for overlay to close before touching the target app
                         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
 
-                        if let Ok(mut t) = t.lock() {
-                            if t.aborted() {
-                                tracing::warn!(
-                                    "Live typing was aborted (focus moved); leaving {} typed char(s) as-is",
-                                    t.typed().chars().count()
-                                );
-                            } else if t.finish(final_text) {
-                                tracing::info!("Dictation reconciled");
-                            } else {
-                                tracing::warn!("Reconciliation skipped");
+                        let final_owned = final_text.to_string();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            if let Ok(mut t) = t.lock() {
+                                if t.aborted() {
+                                    tracing::warn!(
+                                        "Live typing was aborted (focus moved); leaving {} typed char(s) as-is",
+                                        t.typed().chars().count()
+                                    );
+                                } else if t.finish(&final_owned) {
+                                    tracing::info!("Dictation reconciled");
+                                } else {
+                                    tracing::warn!("Reconciliation skipped");
+                                }
                             }
-                        }
+                        })
+                        .await;
                     }
                     None if keep => {
                         // No dictation session (shouldn't happen) — fall back to pasting.
                         let prev_pid = *state.previous_app_pid.lock().await;
                         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                        match paste::paste_text(&transcript, prev_pid) {
-                            Ok(_) => tracing::info!("Paste succeeded"),
-                            Err(e) => tracing::error!("Paste failed: {}", e),
+                        let text = transcript.clone();
+                        match tokio::task::spawn_blocking(move || {
+                            paste::paste_text(&text, prev_pid)
+                        })
+                        .await
+                        {
+                            Ok(Ok(_)) => tracing::info!("Paste succeeded"),
+                            Ok(Err(e)) => tracing::error!("Paste failed: {}", e),
+                            Err(e) => tracing::error!("Paste task panicked: {}", e),
                         }
                     }
                     None => {}
@@ -672,36 +727,16 @@ pub fn run() {
             let state_for_load = app_state.clone();
             if download::is_model_downloaded() {
                 tauri::async_runtime::spawn(async move {
-                    let model_dir = state::model_dir();
-                    let dir_str = model_dir.to_string_lossy().to_string();
-                    let asr_arc = state_for_load.asr.clone();
-
-                    let result = tokio::task::spawn_blocking(move || {
-                        let asr = asr::NemotronAsr::new();
-                        asr.load_model(&dir_str)?;
-                        Ok::<_, anyhow::Error>(asr)
-                    })
-                    .await;
-
-                    match result {
-                        Ok(Ok(asr)) => {
-                            if let Ok(mut guard) = asr_arc.lock() {
-                                *guard = Some(asr);
-                            }
-                            *state_for_load.model_status.lock().await = ModelStatus::Ready;
+                    let dir = state::model_dir().to_string_lossy().to_string();
+                    match run_load_model(&state_for_load, dir).await {
+                        Ok(()) => {
                             let _ = app_handle2.emit("model-ready", ());
                             tracing::info!("Nemotron model auto-loaded successfully");
-
-                            // Start background pre-roll mic
                             start_preroll_mic(&state_for_load);
                         }
-                        Ok(Err(e)) => {
-                            tracing::error!("Failed to auto-load model: {}", e);
-                            let _ = app_handle2.emit("model-load-error", e.to_string());
-                        }
                         Err(e) => {
-                            tracing::error!("Model loading task panicked: {}", e);
-                            let _ = app_handle2.emit("model-load-error", e.to_string());
+                            tracing::error!("Failed to auto-load model: {}", e);
+                            let _ = app_handle2.emit("model-load-error", e);
                         }
                     }
                 });
@@ -720,8 +755,8 @@ mod tests {
     #[test]
     fn test_tauri_conf_is_valid_json() {
         let conf_str = include_str!("../tauri.conf.json");
-        let parsed: serde_json::Value = serde_json::from_str(conf_str)
-            .expect("tauri.conf.json is not valid JSON");
+        let parsed: serde_json::Value =
+            serde_json::from_str(conf_str).expect("tauri.conf.json is not valid JSON");
 
         assert!(parsed.get("productName").is_some(), "missing productName");
         assert!(parsed.get("identifier").is_some(), "missing identifier");
@@ -748,6 +783,19 @@ mod tests {
     fn test_app_state_initial_values() {
         let state = AppState::new();
         assert!(!state.is_download_cancelled());
+        assert!(state.asr.lock().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_load_model_failure_sets_error_not_loading() {
+        let state = Arc::new(AppState::new());
+        let empty = tempfile::tempdir().unwrap();
+        let r = run_load_model(&state, empty.path().to_string_lossy().to_string()).await;
+        assert!(r.is_err());
+        match &*state.model_status.lock().await {
+            ModelStatus::Error { message } => assert!(!message.is_empty()),
+            other => panic!("expected Error, got {:?}", other),
+        }
         assert!(state.asr.lock().unwrap().is_none());
     }
 }
