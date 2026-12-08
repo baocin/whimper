@@ -189,7 +189,9 @@ impl NemotronAsr {
             processed_peak
         );
 
-        // Post-GTCRN VAD trim: more accurate on cleaned audio (second VAD pass)
+        // Post-GTCRN VAD pass: return empty when there is no speech. Do not slice the
+        // buffer to the VAD span: the trim cut word onsets and endings and tripled WER
+        // on clean speech (49 vs 19 errors on 448 words). The full buffer is passed on.
         let processed = if skip_preprocess {
             &buf[..]
         } else if let Ok(mut vad_guard) = self.vad.lock() {
@@ -203,7 +205,7 @@ impl NemotronAsr {
                         audio_duration_ms,
                     });
                 }
-                &buf[trim_start..trim_end]
+                &buf[..]
             } else {
                 &buf[..]
             }
