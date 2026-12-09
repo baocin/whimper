@@ -141,7 +141,7 @@ impl LiveTypist {
         tracing::info!(
             "Reconciling: backspace {} char(s), type {:?}",
             to_delete,
-            &to_type[..to_type.len().min(60)]
+            crate::preview::preview(&to_type, 60)
         );
 
         if let Err(e) = paste::press_backspace(to_delete) {

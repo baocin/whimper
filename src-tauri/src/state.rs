@@ -41,7 +41,6 @@ pub enum RecordingState {
 }
 
 pub struct AppState {
-    pub model_status: Mutex<ModelStatus>,
     pub recording_state: Mutex<RecordingState>,
     pub asr: Arc<std::sync::Mutex<Option<NemotronAsr>>>,
     pub cancel_download: AtomicBool,
@@ -61,7 +60,6 @@ pub struct AppState {
 impl AppState {
     pub fn new() -> Self {
         Self {
-            model_status: Mutex::new(ModelStatus::NotDownloaded),
             recording_state: Mutex::new(RecordingState::Idle),
             asr: Arc::new(std::sync::Mutex::new(None)),
             cancel_download: AtomicBool::new(false),

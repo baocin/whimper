@@ -98,11 +98,7 @@ impl NemotronAsr {
     }
 
     /// Transcribe audio samples to text (16kHz mono f32).
-    ///
-    /// If `pre_enhanced` is true, the audio has already been through highpass + VAD-gated GTCRN
-    /// (via streaming preprocessing), so we skip those steps and only run spectral gate,
-    /// RMS normalization, and silence trimming.
-    pub fn transcribe(&self, samples: &[f32], pre_enhanced: bool) -> Result<TranscriptionResult> {
+    pub fn transcribe(&self, samples: &[f32]) -> Result<TranscriptionResult> {
         if samples.is_empty() {
             return Err(anyhow!("Audio samples are empty"));
         }
@@ -118,23 +114,6 @@ impl NemotronAsr {
 
         if skip_preprocess {
             tracing::info!("WHIMPER_SKIP_PREPROCESS set — bypassing all preprocessing");
-        } else if pre_enhanced {
-            // Streaming mode: highpass + VAD-gated GTCRN already done.
-            // Still run spectral gate (needs full buffer), RMS normalize, and silence trim.
-            tracing::info!("Pre-enhanced audio: skipping highpass and GTCRN");
-
-            if let Ok(mut vad_guard) = self.vad.lock() {
-                if vad_guard.is_loaded() {
-                    let mask = vad_speech_mask(&buf, &mut vad_guard);
-                    speech_mask = Some(dilate_mask(&mask));
-                }
-            }
-
-            if let Some(ref mask) = speech_mask {
-                spectral_gate(&mut buf, mask);
-            }
-
-            rms_normalize(&mut buf);
         } else {
             // Batch mode: full preprocessing pipeline
             highpass_80hz(&mut buf);
@@ -152,10 +131,7 @@ impl NemotronAsr {
             if let Ok(mut gtcrn_guard) = self.gtcrn.lock() {
                 if gtcrn_guard.is_loaded() {
                     gtcrn_guard.reset_state();
-                    let result = match &speech_mask {
-                        Some(mask) => gtcrn_guard.enhance_vad_gated(&buf, mask),
-                        None => gtcrn_guard.enhance(&buf),
-                    };
+                    let result = gtcrn_guard.enhance(&buf, speech_mask.as_deref());
                     match result {
                         Ok(enhanced) => {
                             tracing::info!(
@@ -237,7 +213,7 @@ impl NemotronAsr {
 
         tracing::info!(
             "Transcription: \"{}\" (RTF: {:.2})",
-            &text[..text.len().min(80)],
+            crate::preview::preview(&text, 80),
             rtf
         );
 
@@ -316,7 +292,7 @@ mod tests {
     #[test]
     fn test_nemotron_asr_not_loaded_error() {
         let asr = NemotronAsr::new();
-        let result = asr.transcribe(&[0.0f32; 16000], false);
+        let result = asr.transcribe(&[0.0f32; 16000]);
         assert!(result.is_err());
     }
 
@@ -335,7 +311,7 @@ mod tests {
         let wav = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quick_brown_fox.wav");
         let samples = crate::audio::file_decoder::decode_audio_file(wav).expect("decode wav");
 
-        let result = asr.transcribe(&samples, false).expect("transcribe");
+        let result = asr.transcribe(&samples).expect("transcribe");
         println!("transcript: {:?}", result.text);
 
         let lower = result.text.to_lowercase();

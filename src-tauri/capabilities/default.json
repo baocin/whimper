@@ -5,7 +5,9 @@
     "core:default",
     "core:event:allow-listen",
     "core:event:allow-emit",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister"
+    "core:window:allow-set-position",
+    "core:window:allow-outer-position",
+    "core:window:allow-inner-size",
+    "core:window:allow-current-monitor"
   ]
 }

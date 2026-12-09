@@ -104,11 +104,6 @@ impl PipelineHandle {
             .unwrap_or_default()
     }
 
-    /// Returns true if this pipeline uses streaming preprocessing.
-    pub fn is_streaming(&self) -> bool {
-        self.processing_thread.is_some()
-    }
-
     /// True once the microphone has actually delivered samples.
     pub fn has_audio(&self) -> bool {
         self.audio_seen.load(Ordering::Relaxed)
@@ -143,45 +138,6 @@ pub fn start_preroll(buffer: Arc<PreRollBuffer>) -> Result<PipelineHandle> {
     }))?;
 
     tracing::info!("Pre-roll mic started ({}ms buffer)", PREROLL_CAPACITY * 1000 / 16000);
-
-    Ok(PipelineHandle {
-        mic_stream: Some(stream),
-        accumulator,
-        processing_thread: None,
-        tx: None,
-        audio_seen,
-    })
-}
-
-/// Start recording: capture mic audio into memory (batch mode, no streaming preprocessing).
-///
-/// If `preroll` is provided, its contents are prepended to the accumulator.
-pub fn start_pipeline(preroll: Option<&PreRollBuffer>) -> Result<PipelineHandle> {
-    let accumulator = Arc::new(Mutex::new(Vec::<f32>::new()));
-
-    // Prepend pre-roll audio
-    if let Some(pr) = preroll {
-        let pre = pr.drain();
-        if !pre.is_empty() {
-            tracing::info!("Prepending {} pre-roll samples ({:.0}ms)", pre.len(), pre.len() as f64 / 16.0);
-            if let Ok(mut acc) = accumulator.lock() {
-                *acc = pre;
-            }
-        }
-    }
-
-    let acc_clone = Arc::clone(&accumulator);
-    let audio_seen = Arc::new(AtomicBool::new(false));
-    let seen_for_mic = Arc::clone(&audio_seen);
-
-    let stream = microphone::start_capture(Box::new(move |samples: &[f32]| {
-        if !samples.is_empty() {
-            seen_for_mic.store(true, Ordering::Relaxed);
-        }
-        if let Ok(mut acc) = acc_clone.lock() {
-            acc.extend_from_slice(samples);
-        }
-    }))?;
 
     Ok(PipelineHandle {
         mic_stream: Some(stream),
@@ -255,8 +211,6 @@ pub fn start_pipeline_streaming(
                     cb(&filtered);
                 }
             }
-
-            preprocessor.flush();
         })?;
 
     let tx_for_mic = tx.clone();

@@ -12,13 +12,6 @@ export interface HealthStatus {
   model_files_present: boolean;
 }
 
-export type RecordingState = 'idle' | 'listening' | 'processing';
-
-export interface TranscriptUpdate {
-  text: string;
-  is_final: boolean;
-}
-
 export interface DownloadProgress {
   downloaded_bytes: number;
   total_bytes: number;

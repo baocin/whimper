@@ -113,6 +113,9 @@ pub fn simulate_paste() -> Result<()> {
 /// Full paste operation: write to pasteboard → activate previous app → simulate Cmd+V
 pub fn paste_text(text: &str, previous_pid: Option<i32>) -> Result<()> {
     write_to_pasteboard(text)?;
+    if let Err(e) = crate::copy_log::append(text) {
+        tracing::error!("Failed to log copied text: {}", e);
+    }
 
     if let Some(pid) = previous_pid {
         // Small delay to let the app activate

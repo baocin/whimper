@@ -32,6 +32,13 @@ Note: keystrokes go wherever focus is. Switching apps mid-dictation types — an
 
 All speech processing happens locally via ONNX Runtime. No network calls after the initial model download.
 
+Every successful clipboard write appends the complete copied transcript to
+`~/.whimper/copied-text.jsonl`, including when the subsequent paste fails. Each
+line is a JSON object with `timestamp_unix_ms` and `text`; multiline and Unicode
+text is preserved without truncation. The file persists across launches and is
+created with owner-only read/write permissions. Logging failures are reported
+in the application logs and do not prevent pasting.
+
 ## Requirements
 
 - macOS on Apple Silicon (M1 and newer)

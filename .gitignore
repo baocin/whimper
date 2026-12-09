@@ -3,6 +3,7 @@ dist/
 target/
 *.part
 .DS_Store
+.factory/*/*.html
 *.tsbuildinfo
 vite.config.d.ts
 vite.config.js
@@ -12,3 +13,4 @@ src-tauri/log.txt
 .env
 .env.*
 !.env.example
+src-tauri/gen/schemas/

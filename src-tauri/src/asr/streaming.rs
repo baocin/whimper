@@ -10,7 +10,7 @@
 //! needs the whole buffer, so it stays in the final pass where it already worked.
 
 /// Biquad high-pass filter state for sample-by-sample processing.
-struct BiquadState {
+pub(super) struct BiquadState {
     x1: f32,
     x2: f32,
     y1: f32,
@@ -18,12 +18,12 @@ struct BiquadState {
 }
 
 impl BiquadState {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
     }
 
     /// Process one sample through the 80Hz Butterworth HPF.
-    fn process(&mut self, x0: f32) -> f32 {
+    pub(super) fn process(&mut self, x0: f32) -> f32 {
         const B0: f32 = 0.9853512;
         const B1: f32 = -1.9707024;
         const B2: f32 = 0.9853512;
@@ -42,28 +42,19 @@ impl BiquadState {
 /// Incremental high-pass filter for the live transcription feed.
 pub struct StreamingPreprocessor {
     hp: BiquadState,
-    total: usize,
 }
 
 impl StreamingPreprocessor {
     pub fn new() -> Self {
         Self {
             hp: BiquadState::new(),
-            total: 0,
         }
     }
 
     /// Filter incoming 16kHz mono samples. Returns the same number of samples,
     /// so there is no buffering delay on the live feed.
     pub fn process_chunk(&mut self, samples: &[f32]) -> Vec<f32> {
-        self.total += samples.len();
         samples.iter().map(|&s| self.hp.process(s)).collect()
-    }
-
-    /// Nothing is buffered, so there is nothing to flush. Kept so callers have a
-    /// clear end-of-stream hook.
-    pub fn flush(&mut self) {
-        tracing::info!("StreamingPreprocessor: {} samples filtered", self.total);
     }
 }
 
@@ -87,7 +78,6 @@ mod tests {
         for chunk in input.chunks(512) {
             out.extend(pre.process_chunk(chunk));
         }
-        pre.flush();
 
         let out_peak = out.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
         println!(
