@@ -43,7 +43,7 @@ async function pointerDrag(element: HTMLElement, dx: number, dy: number) {
   fireEvent.pointerDown(element, { button: 0, screenX: 0, screenY: 0, pointerId: 1 });
   // Let the component read the window origin before the drag events arrive.
   await act(async () => {});
-  fireEvent.pointerMove(element, { screenX: dx, screenY: dy, pointerId: 1 });
+  fireEvent.pointerMove(element, { buttons: 1, screenX: dx, screenY: dy, pointerId: 1 });
   fireEvent.pointerUp(element, { screenX: dx, screenY: dy, pointerId: 1 });
   await act(async () => {});
 }
@@ -95,6 +95,18 @@ describe('Overlay', () => {
     expect(localStorage.getItem('whimper.overlay-position')).toBe(
       JSON.stringify({ x: 300, y: 100 }),
     );
+  });
+
+  it('scales the pointer delta on Retina and returns focus on release', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.stubGlobal('devicePixelRatio', 2);
+    const { container } = render(<Overlay />);
+    await pointerDrag(container.firstElementChild as HTMLElement, 50, 10);
+    expect(mockWindow.setPosition).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 400, y: 120 }),
+    );
+    expect(invoke).toHaveBeenCalledWith('restore_focus');
+    vi.stubGlobal('devicePixelRatio', 1);
   });
 
   it('restores a saved position clamped to the screen on mount', async () => {

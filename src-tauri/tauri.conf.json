@@ -1,7 +1,7 @@
 {
   "productName": "Whimper",
   "mainBinaryName": "whimper",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "identifier": "com.whimper.app",
   "build": {
     "devUrl": "http://localhost:9174/",

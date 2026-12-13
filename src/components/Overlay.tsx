@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, currentMonitor, PhysicalPosition } from '@tauri-apps/api/window';
 
@@ -77,9 +78,16 @@ export default function Overlay() {
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const state = drag.current;
     if (!state || state.pointerId !== event.pointerId) return;
+    // The release can arrive before outerPosition resolves. Stop the stale drag.
+    if (!(event.buttons & 1)) {
+      onPointerUp(event);
+      return;
+    }
+    // screenX is in points. The window position is in physical pixels.
+    const scale = window.devicePixelRatio;
     const target = {
-      x: state.origin.x + (event.screenX - state.startScreen.x),
-      y: state.origin.y + (event.screenY - state.startScreen.y),
+      x: state.origin.x + (event.screenX - state.startScreen.x) * scale,
+      y: state.origin.y + (event.screenY - state.startScreen.y) * scale,
     };
     void (async () => {
       const clamped = await clampToScreen(target);
@@ -88,6 +96,8 @@ export default function Overlay() {
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    // The click activated Whimper. Give focus back to the dictation target.
+    void invoke('restore_focus').catch(() => {});
     const state = drag.current;
     if (!state || state.pointerId !== event.pointerId) return;
     drag.current = null;

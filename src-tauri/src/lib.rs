@@ -577,6 +577,15 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
     });
 }
 
+/// A click on the overlay activates Whimper. Return focus to the dictation target.
+#[tauri::command]
+async fn restore_focus(state: tauri::State<'_, Arc<AppState>>) -> Result<(), String> {
+    if let Some(pid) = *state.previous_app_pid.lock().await {
+        paste::activate_app(pid).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // ── App Entry Point ──────────────────────────────────────────────────────
 
 pub fn run() {
@@ -618,6 +627,7 @@ pub fn run() {
             pick_and_transcribe_file,
             cancel_file_transcription,
             log_copied_text,
+            restore_focus,
         ])
         .setup(move |app| {
             app.global_shortcut().register(alt_space)?;
@@ -635,6 +645,8 @@ pub fn run() {
             .transparent(true)
             .always_on_top(true)
             .focused(false)
+            // The first press must drag, even when another app is active.
+            .accept_first_mouse(true)
             .resizable(false)
             .visible(false)
             .build()?;
