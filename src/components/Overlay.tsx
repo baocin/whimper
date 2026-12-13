@@ -7,6 +7,10 @@ const POSITION_KEY = 'whimper.overlay-position';
 
 type Point = { x: number; y: number };
 
+// TEMPORARY drag diagnosis. Remove before the final build.
+const dlog = (line: string) => void invoke('debug_log', { line: `js ${line}` })?.catch(() => {});
+const fail = (what: string) => (error: unknown) => dlog(`${what} ERROR ${String(error)}`);
+
 // Clamp a window position (physical pixels) so the overlay stays fully on screen.
 async function clampToScreen(pos: Point): Promise<Point> {
   const monitor = await currentMonitor();
@@ -35,6 +39,19 @@ export default function Overlay() {
     return () => { unlisten.then((f) => f()); };
   }, []);
 
+  useEffect(() => {
+    dlog(`mount href=${location.href} dpr=${devicePixelRatio} saved=${localStorage.getItem(POSITION_KEY)} visibility=${document.visibilityState}`);
+    let moves = 0;
+    const log = (e: Event) => {
+      const m = e as PointerEvent;
+      if (e.type.endsWith('move') && moves++ % 10 !== 0) return;
+      dlog(`dom ${e.type} buttons=${m.buttons} screen=${m.screenX},${m.screenY}`);
+    };
+    const types = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'mousedown', 'mousemove', 'mouseup'];
+    types.forEach((t) => window.addEventListener(t, log, true));
+    return () => types.forEach((t) => window.removeEventListener(t, log, true));
+  }, []);
+
   // Restore the saved drag position on launch, clamped to the current screen.
   useEffect(() => {
     const raw = localStorage.getItem(POSITION_KEY);
@@ -52,8 +69,10 @@ export default function Overlay() {
     const point = saved;
     void (async () => {
       const clamped = await clampToScreen(point);
+      dlog(`restore monitor=${JSON.stringify((await currentMonitor())?.size)} clamped=${JSON.stringify(clamped)}`);
       await getCurrentWindow().setPosition(new PhysicalPosition(clamped.x, clamped.y));
-    })().catch(() => {});
+      setTimeout(() => void getCurrentWindow().outerPosition().then((p) => dlog(`restore after=${p.x},${p.y}`)), 1000);
+    })().catch(fail('restore'));
   }, []);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -72,7 +91,7 @@ export default function Overlay() {
           origin: { x: pos.x, y: pos.y },
         };
       })
-      .catch(() => {});
+      .catch(fail('down outerPosition'));
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -92,12 +111,13 @@ export default function Overlay() {
     void (async () => {
       const clamped = await clampToScreen(target);
       await getCurrentWindow().setPosition(new PhysicalPosition(clamped.x, clamped.y));
-    })().catch(() => {});
+      dlog(`move set=${clamped.x},${clamped.y}`);
+    })().catch(fail('move setPosition'));
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     // The click activated Whimper. Give focus back to the dictation target.
-    void invoke('restore_focus').catch(() => {});
+    void invoke('restore_focus').catch(fail('restore_focus'));
     const state = drag.current;
     if (!state || state.pointerId !== event.pointerId) return;
     drag.current = null;
@@ -105,8 +125,9 @@ export default function Overlay() {
       .outerPosition()
       .then((pos) => {
         localStorage.setItem(POSITION_KEY, JSON.stringify({ x: pos.x, y: pos.y }));
+        dlog(`up saved=${pos.x},${pos.y}`);
       })
-      .catch(() => {});
+      .catch(fail('up outerPosition'));
   };
 
   const dotColor = processing ? 'bg-amber-400' : 'bg-red-500';

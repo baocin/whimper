@@ -427,6 +427,13 @@ fn handle_hotkey(app_handle: &AppHandle, state: &Arc<AppState>) {
                 if let Some(pid) = guard_pid {
                     let _ = paste::activate_app(pid);
                 }
+                if let Some(w) = app.get_webview_window("overlay") {
+                    let msg = format!(
+                        "native shown visible={:?} focused={:?} pos={:?} scale={:?} guard={guard_pid:?}",
+                        w.is_visible(), w.is_focused(), w.outer_position(), w.scale_factor()
+                    );
+                    dlog(&app, &msg);
+                }
             }
             RecordingState::Listening => {
                 *recording = RecordingState::Idle;
@@ -588,6 +595,26 @@ async fn restore_focus(state: tauri::State<'_, Arc<AppState>>) -> Result<(), Str
 
 // ── App Entry Point ──────────────────────────────────────────────────────
 
+// TEMPORARY drag diagnosis. Remove before the final build.
+fn dlog(app: &tauri::AppHandle, line: &str) {
+    use std::io::Write;
+    if let Ok(dir) = app.path().app_data_dir() {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("drag-debug.log"))
+        {
+            let t = chrono::Local::now().format("%H:%M:%S%.3f");
+            let _ = writeln!(f, "{t} {line}");
+        }
+    }
+}
+
+#[tauri::command]
+fn debug_log(app: tauri::AppHandle, line: String) {
+    dlog(&app, &line);
+}
+
 pub fn run() {
     // RUST_LOG wins when set. Previously an added `whimper=info` directive
     // silently overrode it, so RUST_LOG=whimper=debug produced no debug output.
@@ -628,7 +655,15 @@ pub fn run() {
             cancel_file_transcription,
             log_copied_text,
             restore_focus,
+            debug_log,
         ])
+        .on_window_event(|window, event| {
+            if window.label() == "overlay" {
+                if let tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Focused(_) = event {
+                    dlog(window.app_handle(), &format!("native {event:?}"));
+                }
+            }
+        })
         .setup(move |app| {
             app.global_shortcut().register(alt_space)?;
 
@@ -650,6 +685,8 @@ pub fn run() {
             .resizable(false)
             .visible(false)
             .build()?;
+
+            dlog(app.handle(), &format!("native setup pos={:?} monitor={:?}", overlay.outer_position(), overlay.current_monitor().map(|m| m.map(|m| (*m.position(), *m.size())))));
 
             if let Ok(Some(m)) = overlay.current_monitor() {
                 let screen_width = m.size().width as f64;
