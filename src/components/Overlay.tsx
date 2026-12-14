@@ -10,13 +10,14 @@ type Point = { x: number; y: number };
 // Clamp a window position (physical pixels) so the overlay stays fully on screen.
 async function clampToScreen(pos: Point): Promise<Point> {
   const monitor = await currentMonitor();
-  if (!monitor) return pos;
+  if (!monitor) return { x: Math.round(pos.x), y: Math.round(pos.y) };
   const size = await getCurrentWindow().innerSize();
   const maxX = Math.max(0, monitor.size.width - size.width);
   const maxY = Math.max(0, monitor.size.height - size.height);
   return {
-    x: Math.min(Math.max(0, pos.x), maxX),
-    y: Math.min(Math.max(0, pos.y), maxY),
+    // set_position takes integers; Retina pointer input gives fractional deltas.
+    x: Math.round(Math.min(Math.max(0, pos.x), maxX)),
+    y: Math.round(Math.min(Math.max(0, pos.y), maxY)),
   };
 }
 
@@ -53,6 +54,8 @@ export default function Overlay() {
     void (async () => {
       const clamped = await clampToScreen(point);
       await getCurrentWindow().setPosition(new PhysicalPosition(clamped.x, clamped.y));
+      // Save here: a read on release can run before the last move is applied.
+      localStorage.setItem(POSITION_KEY, JSON.stringify(clamped));
     })().catch(() => {});
   }, []);
 
@@ -92,6 +95,8 @@ export default function Overlay() {
     void (async () => {
       const clamped = await clampToScreen(target);
       await getCurrentWindow().setPosition(new PhysicalPosition(clamped.x, clamped.y));
+      // Save here: a read on release can run before the last move is applied.
+      localStorage.setItem(POSITION_KEY, JSON.stringify(clamped));
     })().catch(() => {});
   };
 
@@ -101,12 +106,6 @@ export default function Overlay() {
     const state = drag.current;
     if (!state || state.pointerId !== event.pointerId) return;
     drag.current = null;
-    void getCurrentWindow()
-      .outerPosition()
-      .then((pos) => {
-        localStorage.setItem(POSITION_KEY, JSON.stringify({ x: pos.x, y: pos.y }));
-      })
-      .catch(() => {});
   };
 
   const dotColor = processing ? 'bg-amber-400' : 'bg-red-500';
@@ -114,7 +113,7 @@ export default function Overlay() {
 
   return (
     <div
-      className="w-full h-full bg-black/80 backdrop-blur-md rounded-2xl flex items-center px-5 gap-3 select-none cursor-grab active:cursor-grabbing"
+      className="w-screen h-screen bg-black/80 backdrop-blur-md rounded-2xl flex items-center px-5 gap-3 select-none cursor-grab active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

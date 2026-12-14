@@ -93,7 +93,7 @@ describe('Overlay', () => {
       expect.objectContaining({ x: 350, y: 110 }),
     );
     expect(localStorage.getItem('whimper.overlay-position')).toBe(
-      JSON.stringify({ x: 300, y: 100 }),
+      JSON.stringify({ x: 350, y: 110 }),
     );
   });
 
@@ -127,5 +127,32 @@ describe('Overlay', () => {
     render(<Overlay />);
     await act(async () => {});
     expect(mockWindow.setPosition).not.toHaveBeenCalled();
+  });
+
+  it('saves a fractional drag and restores it on the next start', async () => {
+    // Real Retina input gives fractional screenX/Y; set_position takes integers only.
+    vi.stubGlobal('devicePixelRatio', 2);
+    let position = { x: 300, y: 100 };
+    mockWindow.outerPosition.mockImplementation(() => Promise.resolve(position));
+    mockWindow.setPosition.mockImplementation((next?: { x: number; y: number }) => {
+      if (!next || !Number.isInteger(next.x) || !Number.isInteger(next.y)) {
+        return Promise.reject(new Error('expected i32'));
+      }
+      position = { x: next.x, y: next.y };
+      return Promise.resolve();
+    });
+
+    const first = render(<Overlay />);
+    await pointerDrag(first.container.firstElementChild as HTMLElement, 50.1015625, 10.3);
+    first.unmount();
+    expect(position).toEqual({ x: 400, y: 121 });
+
+    mockWindow.setPosition.mockClear();
+    render(<Overlay />);
+    await act(async () => {});
+    expect(mockWindow.setPosition).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 400, y: 121 }),
+    );
+    vi.stubGlobal('devicePixelRatio', 1);
   });
 });
